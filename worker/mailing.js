@@ -9,13 +9,18 @@
      recordatorio  el mismo día a las 18:00, solo con lo que nadie confirmó todavía
      semanal       los lunes a las 8:00, con la semana completa (lunes a domingo)
    Cada envío sale una sola vez (tabla mail_envios) y solo dentro de las dos horas siguientes a su horario.
-   La confirmación vale para todos: si alguien de la lista marca un indicador como publicado, el recordatorio ya no lo trae.
+   La confirmación vale para todos: si alguien de la lista responde que se publicó (o que no), el recordatorio ya no lo trae.
+   Las respuestas se cargan desde el mail, desde el inicio del panel (después de las 16) o desde /publicaciones. Lo que no se
+   publicó o quedó sin confirmar se ve como publicación perdida en el calendario de la página de publicaciones, que lee
+   /estado-publicaciones.json. Cada miembro registra su mail en /perfil y queda en la lista.
 
    Salida de los mails: un web app de Google Apps Script que manda desde el Gmail de Tadeo (la URL y la clave se cargan en
    /mailing) o, si está el secreto RESEND_API_KEY en el Worker, Resend. */
 
 const ZONA_MS = 3 * 3600e3; // Buenos Aires: UTC−3 todo el año
 const VENTANA_MIN = 120;
+export const DESDE = '2026-12-08'; // primer día con seguimiento de lo publicado
+const HORA_CONFIRMAR = 16 * 60; // desde las 16 se pide confirmar lo del día
 const PAGINA_PUB = 'https://publicaciones-ceer.tadeobessega.workers.dev/';
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -39,6 +44,10 @@ async function tablas(env) {
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS mail_publicado (unidad TEXT PRIMARY KEY, quien TEXT NOT NULL, cuando INTEGER NOT NULL)`),
     env.DB.prepare(`INSERT OR IGNORE INTO mail_destinatarios (email, nombre) VALUES ('tadeobessega@gmail.com', 'Tadeo Bessega')`)
   ]);
+  /* columnas agregadas después: estado de la publicación ('publicado' | 'no') y usuario del panel dueño del mail */
+  for (const q of ["ALTER TABLE mail_publicado ADD COLUMN estado TEXT NOT NULL DEFAULT 'publicado'", 'ALTER TABLE mail_destinatarios ADD COLUMN usuario TEXT']) {
+    try { await env.DB.prepare(q).run(); } catch (e) { /* ya existe */ }
+  }
   tablasListas = true;
 }
 async function config(env, clave) { const r = await env.DB.prepare('SELECT valor FROM mail_config WHERE clave = ?').bind(clave).first(); return r ? r.valor : ''; }
@@ -95,9 +104,14 @@ function grupos(pubs, desde, hasta) {
 
 async function confirmados(env, claves) {
   if (!claves.length) return {};
-  const { results } = await env.DB.prepare(`SELECT unidad, quien, cuando FROM mail_publicado WHERE unidad IN (${claves.map(() => '?').join(',')})`).bind(...claves).all();
+  const { results } = await env.DB.prepare(`SELECT unidad, quien, cuando, estado FROM mail_publicado WHERE unidad IN (${claves.map(() => '?').join(',')})`).bind(...claves).all();
   return Object.fromEntries(results.map((r) => [r.unidad, r]));
 }
+
+async function responder(env, claves, estado, quien) {
+  await env.DB.batch(claves.map((k) => env.DB.prepare('INSERT INTO mail_publicado (unidad, quien, cuando, estado) VALUES (?, ?, ?, ?) ON CONFLICT(unidad) DO UPDATE SET quien = excluded.quien, cuando = excluded.cuando, estado = excluded.estado').bind(k, quien, Date.now(), estado)));
+}
+const ETIQ = { publicado: 'Publicado', no: 'No se publicó' };
 
 /* ---------------- armado de cada mail ---------------- */
 /* devuelve { asunto, grupos, titulo, bajada, conBotones } o null si no hay nada que mandar */
@@ -117,8 +131,8 @@ export async function contenido(env, h, tipo, fecha) {
   const T = {
     previa: { asunto: `Mañana: ${lista}`, titulo: 'Mañana se publica', bajada: `${fechaLM(fecha)}. Lo que sale de los indicadores de la página y las difusiones del CEER.` },
     dia: { asunto: `Hoy: ${lista}`, titulo: 'Hoy se publica', bajada: `${fechaLM(fecha)}. El INDEC difunde a las 16; las difusiones del CEER van en el día.` },
-    consulta: { asunto: `¿Ya publicaron? ${lista}`, titulo: '¿Ya publicaron?', bajada: `${fechaLM(fecha)}. Marcá cada indicador cuando esté publicado: con que lo marque una persona alcanza y el recordatorio de las 18 ya no lo trae.` },
-    recordatorio: { asunto: `Falta confirmar: ${lista}`, titulo: 'Falta confirmar', bajada: `${fechaLM(fecha)}. Nadie marcó todavía como publicados estos indicadores.` }
+    consulta: { asunto: `¿Ya publicaron? ${lista}`, titulo: '¿Ya publicaron?', bajada: `${fechaLM(fecha)}. Respondé por cada indicador si se publicó o no: con que responda una persona alcanza y el recordatorio de las 18 ya no lo trae. Lo que no se publica queda como publicación perdida en el calendario.` },
+    recordatorio: { asunto: `Falta confirmar: ${lista}`, titulo: 'Falta confirmar', bajada: `${fechaLM(fecha)}. Nadie respondió todavía si se publicaron estos indicadores. Si queda sin respuesta, cuenta como publicación perdida.` }
   }[tipo];
   return { tipo, fecha, grupos: G, ...T, conBotones: tipo === 'consulta' || tipo === 'recordatorio' };
 }
@@ -132,7 +146,7 @@ const logo = (color, cursor, tam = 26) => `<span style="font-family:${MONO};font
 const ORGC = { CEER: AMBAR, INDEC: AZUL, BCRA: CIAN, Finanzas: CIAN };
 
 export async function html(env, origen, c, email) {
-  const enlace = async (k) => `${origen}/publicado?k=${encodeURIComponent(k)}&e=${encodeURIComponent(email)}&s=${await firmar(env, k + '|' + email)}`;
+  const enlace = async (k, v = 'si') => `${origen}/publicado?k=${encodeURIComponent(k)}&e=${encodeURIComponent(email)}&s=${await firmar(env, k + '|' + email)}&v=${v}`;
   const baja = `${origen}/baja?e=${encodeURIComponent(email)}&s=${await firmar(env, 'baja|' + email)}`;
   const tarjeta = async (g, conFecha) => `
     <tr><td style="padding:0 0 12px">
@@ -141,7 +155,7 @@ export async function html(env, origen, c, email) {
           ${conFecha ? `<div style="font-family:${SANS};font-size:12px;color:${GRIS};margin:0 0 4px">${e(fechaLM(g.f))}</div>` : ''}
           <a href="${PAGINA_PUB}#${e(g.ind)}" style="font-family:${MONO};font-weight:700;font-size:18px;line-height:24px;color:${TINTA};text-decoration:none">${e(g.pestana)}</a>
           ${g.items.map((i) => `<div style="font-family:${SANS};font-size:14px;line-height:20px;color:${GRIS};margin-top:6px"><span style="display:inline-block;font-family:${MONO};font-size:11px;font-weight:700;color:#fff;background:${ORGC[i.org]};padding:2px 6px;margin-right:8px;vertical-align:1px">${i.org}</span>${e(i.t)}</div>`).join('')}
-          ${c.conBotones ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:14px"><tr><td style="background:${AZUL}"><a href="${await enlace(g.k)}" style="display:inline-block;padding:10px 18px;font-family:${SANS};font-weight:600;font-size:14px;color:#fff;text-decoration:none">Ya lo publicamos</a></td></tr></table>` : ''}
+          ${c.conBotones ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:14px"><tr><td style="background:${AZUL}"><a href="${await enlace(g.k)}" style="display:inline-block;padding:10px 18px;font-family:${SANS};font-weight:600;font-size:14px;color:#fff;text-decoration:none">Sí, se publicó</a></td><td style="width:8px"></td><td style="border:1px solid ${LINEA};background:#fff"><a href="${await enlace(g.k, 'no')}" style="display:inline-block;padding:9px 17px;font-family:${SANS};font-weight:600;font-size:14px;color:${TINTA};text-decoration:none">No se publicó</a></td></tr></table>` : ''}
         </td></tr>
       </table>
     </td></tr>`;
@@ -155,7 +169,7 @@ export async function html(env, origen, c, email) {
     }
     if (!cuerpo) cuerpo = `<tr><td style="font-family:${SANS};font-size:15px;color:${GRIS};padding:8px 0 16px">Esta semana no hay publicaciones de los indicadores de la página.</td></tr>`;
   } else for (const g of c.grupos) cuerpo += await tarjeta(g, false);
-  const todos = c.conBotones && c.grupos.length > 1 ? `<tr><td style="padding:4px 0 8px"><a href="${await enlace(c.fecha + '|*')}" style="font-family:${SANS};font-size:14px;color:${AZUL}">Marcar todo lo de hoy como publicado</a></td></tr>` : '';
+  const todos = c.conBotones && c.grupos.length > 1 ? `<tr><td style="padding:4px 0 8px"><a href="${await enlace(c.fecha + '|*')}" style="font-family:${SANS};font-size:14px;color:${AZUL}">Se publicó todo lo de hoy</a></td></tr>` : '';
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${e(c.asunto)}</title></head>
 <body style="margin:0;padding:0;background:${FONDO}">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">${e(c.bajada)}</div>
@@ -328,11 +342,11 @@ export function rutasMailing(h) {
         <tr><td>Recordatorio</td><td class="mono">18:00</td><td>Solo lo que nadie confirmó (si está todo confirmado, no sale)</td></tr>
         <tr><td>Semana por delante</td><td class="mono">lunes 8:00</td><td>Todo lo de lunes a domingo</td></tr>
       </table></div>
-      <p class="texto" style="margin-top:12px">Hora de Buenos Aires. Si un día no hay publicaciones, ese mail no sale. La confirmación vale para todos: alcanza con que una persona marque el indicador.</p>
+      <p class="texto" style="margin-top:12px">Hora de Buenos Aires. Si un día no hay publicaciones, ese mail no sale. La respuesta vale para todos: alcanza con que una persona responda. Cada miembro puede registrar su mail en su perfil y queda en esta lista.</p>
     </section>
     <section><h2>Próximos siete días</h2>
-      <div class="tabla"><table><tr><th>Día</th><th>Indicador</th><th>Publicado</th><th></th></tr>
-      ${proximos.map((g) => `<tr><td>${esc(fechaLM(g.f))}</td><td>${esc(g.pestana)}${g.propia ? ' <span class="ayuda">CEER</span>' : ''}</td><td>${conf[g.k] ? `Sí <span class="ayuda">${esc(conf[g.k].quien)}, ${hora(conf[g.k].cuando)}</span>` : 'No'}</td>
+      <div class="tabla"><table><tr><th>Día</th><th>Indicador</th><th>Respuesta</th><th></th></tr>
+      ${proximos.map((g) => `<tr><td>${esc(fechaLM(g.f))}</td><td>${esc(g.pestana)}${g.propia ? ' <span class="ayuda">CEER</span>' : ''}</td><td>${conf[g.k] ? `${ETIQ[conf[g.k].estado] || 'Publicado'} <span class="ayuda">${esc(conf[g.k].quien)}, ${hora(conf[g.k].cuando)}</span>` : 'Sin respuesta'}</td>
         <td>${conf[g.k] ? `<form method="post" action="/mailing"><input type="hidden" name="accion" value="desconfirmar"><input type="hidden" name="unidad" value="${esc(g.k)}"><button class="link" type="submit">Deshacer</button></form>` : ''}</td></tr>`).join('') || '<tr><td colspan="4">Sin publicaciones.</td></tr>'}
       </table></div>
     </section>
@@ -370,31 +384,130 @@ export function rutasMailing(h) {
     return new Response(await html(env, url.origin, c, 'tadeobessega@gmail.com'), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
   }
 
-  /* botón "Ya lo publicamos" del mail: sin sesión, con enlace firmado. Pide un clic más (POST) para que los
-     revisores de enlaces del correo no lo marquen solos. */
+  /* botones "Sí, se publicó" / "No se publicó" del mail: sin sesión, con enlace firmado. Piden un clic más (POST) para
+     que los revisores de enlaces del correo no respondan solos. */
   async function publicado(request, env, url) {
     await tablas(env);
     const src = request.method === 'POST' ? Object.fromEntries(await request.formData()) : Object.fromEntries(url.searchParams);
-    const k = String(src.k || ''), em = String(src.e || ''), s = String(src.s || '');
-    if (!/^\d{4}-\d{2}-\d{2}\|[\w*-]+$/.test(k) || !(await firmaOk(env, k + '|' + em, s))) return pagina({ titulo: 'Enlace no válido', cuerpo: `<div class="caja angosta"><h1 class="chico">Enlace no válido</h1><p class="bajada sin">Abrilo desde el último mail.</p></div>` }, 400);
+    const k = String(src.k || ''), em = String(src.e || ''), s = String(src.s || ''), v = src.v === 'no' ? 'no' : 'si';
+    if (!/^\d{4}-\d{2}-\d{2}\|[\w*-]+$/.test(k) || !(await firmaOk(env, k + '|' + em, s))) return pagina({ titulo: 'Enlace no válido', cuerpo: `<div class="caja angosta"><h1 class="chico">Enlace no válido</h1><p class="bajada sin">Abrilo desde el último mail o respondé desde el panel.</p></div>` }, 400);
     const [f, ind] = k.split('|');
     let G = []; try { G = grupos(await calendario(env, h), f, f); } catch {}
     const elegidos = ind === '*' ? G : G.filter((g) => g.ind === ind);
-    if (!elegidos.length) return pagina({ titulo: 'Sin publicaciones', cuerpo: `<div class="caja angosta"><h1 class="chico">No hay nada para marcar</h1></div>` }, 404);
+    if (!elegidos.length) return pagina({ titulo: 'Sin publicaciones', cuerpo: `<div class="caja angosta"><h1 class="chico">No hay nada para responder</h1></div>` }, 404);
     const quien = (await env.DB.prepare('SELECT nombre FROM mail_destinatarios WHERE email = ?').bind(em).first())?.nombre || em;
-    if (request.method === 'POST') {
-      await env.DB.batch(elegidos.map((g) => env.DB.prepare('INSERT OR IGNORE INTO mail_publicado (unidad, quien, cuando) VALUES (?, ?, ?)').bind(g.k, quien, Date.now())));
-    }
+    let hecho = false;
+    if (request.method === 'POST') { await responder(env, elegidos.map((g) => g.k), v === 'no' ? 'no' : 'publicado', quien); hecho = true; }
     const conf = await confirmados(env, G.map((g) => g.k));
-    const listo = elegidos.every((g) => conf[g.k]);
+    const que = ind === '*' ? 'todo lo de ese día' : elegidos[0].pestana;
+    const boton = (vv, txt, cls) => `<form method="post" action="/publicado" style="display:inline-block;margin:0 8px 8px 0"><input type="hidden" name="k" value="${esc(k)}"><input type="hidden" name="e" value="${esc(em)}"><input type="hidden" name="s" value="${esc(s)}"><input type="hidden" name="v" value="${vv}"><button class="boton${cls}" type="submit">${txt}</button></form>`;
     const cuerpo = `<div class="caja angosta">
-      <h1 class="chico">${listo ? 'Listo, quedó marcado' : '¿Ya lo publicaron?'}</h1>
-      <p class="texto">${esc(fechaLM(f))}</p>
-      <ul style="margin:0 0 24px;padding-left:20px">${G.map((g) => `<li>${esc(g.pestana)}: ${conf[g.k] ? `publicado <span class="ayuda">(${esc(conf[g.k].quien)})</span>` : 'sin confirmar'}</li>`).join('')}</ul>
-      ${listo ? '<p class="texto sin">El recordatorio de las 18 ya no lo va a traer.</p>' : `<form method="post" action="/publicado"><input type="hidden" name="k" value="${esc(k)}"><input type="hidden" name="e" value="${esc(em)}"><input type="hidden" name="s" value="${esc(s)}">
-        <button class="boton" type="submit">Sí, ${ind === '*' ? 'marcar todo lo de hoy' : 'marcar ' + esc(elegidos[0].pestana)} como publicado</button></form>`}
+      <h1 class="chico">${hecho ? 'Listo, quedó registrado' : v === 'no' ? '¿Confirmás que no se publicó?' : '¿Confirmás que se publicó?'}</h1>
+      <p class="texto">${esc(fechaLM(f))} · ${esc(que)}</p>
+      <ul style="margin:0 0 24px;padding-left:20px">${G.map((g) => `<li>${esc(g.pestana)}: ${conf[g.k] ? `${ETIQ[conf[g.k].estado] || 'Publicado'} <span class="ayuda">(${esc(conf[g.k].quien)})</span>` : 'sin responder'}</li>`).join('')}</ul>
+      ${hecho ? '<p class="texto sin">Si te equivocaste, cambialo desde <a href="/publicaciones">Publicaciones</a> en el panel.</p>' : (v === 'no' ? boton('no', 'Sí, no se publicó', '') + boton('si', 'En realidad se publicó', ' gris') : boton('si', 'Sí, se publicó', '') + boton('no', 'No se publicó', ' gris'))}
     </div>`;
-    return pagina({ titulo: 'Publicado', cuerpo });
+    return pagina({ titulo: 'Publicaciones', cuerpo });
+  }
+
+  /* ---------- seguimiento desde el panel (con sesión) ---------- */
+  /* pendientes: lo de hoy desde las 16 y lo de días anteriores (desde DESDE, hasta 30 días atrás) sin respuesta */
+  async function estadoDias(env, desde, hasta) {
+    const G = grupos(await calendario(env, h), desde, hasta);
+    return { G, conf: await confirmados(env, G.map((g) => g.k)) };
+  }
+  function pendientesDe(G, conf) {
+    const ba = ahoraBA(), hoy = isoD(ba), min = ba.getUTCHours() * 60 + ba.getUTCMinutes();
+    return G.filter((g) => !conf[g.k] && (g.f < hoy || (g.f === hoy && min >= HORA_CONFIRMAR)));
+  }
+  const botonesPanel = (g, estado) => `<div class="acciones" style="justify-content:flex-start">
+      <form method="post" action="/confirmar"><input type="hidden" name="k" value="${esc(g.k)}"><input type="hidden" name="v" value="si"><button class="boton chico${estado === 'publicado' ? '' : ' gris'}" type="submit">Se publicó</button></form>
+      <form method="post" action="/confirmar"><input type="hidden" name="k" value="${esc(g.k)}"><input type="hidden" name="v" value="no"><button class="boton chico${estado === 'no' ? ' rojo' : ' gris'}" type="submit">No se publicó</button></form></div>`;
+  const filaPend = (g) => `<tr><td>${esc(fechaLM(g.f))}</td><td>${esc(g.pestana)}<div class="ayuda">${g.items.map((i) => esc(i.org + ': ' + i.t)).join('<br>')}</div></td><td>${botonesPanel(g, '')}</td></tr>`;
+
+  /* bloque para el inicio del panel */
+  async function bloqueInicio(env) {
+    await tablas(env);
+    const hoy = isoD(ahoraBA());
+    let G, conf; try { ({ G, conf } = await estadoDias(env, [DESDE, sumar(hoy, -30)].sort()[1], hoy)); } catch { return ''; }
+    const P = pendientesDe(G, conf);
+    if (!P.length) return '';
+    return `<section><h2>¿Se publicó?</h2>
+      <p class="texto">Respondé por cada indicador si el CEER lo publicó. Lo que no se publica o queda sin respuesta cuenta como publicación perdida en el calendario.</p>
+      <div class="tabla"><table><tr><th>Día</th><th>Indicador</th><th></th></tr>${P.map(filaPend).join('')}</table></div></section>`;
+  }
+
+  async function publicaciones(request, env) {
+    const { u, respuesta } = await exigir(request, env);
+    if (respuesta) return respuesta;
+    await tablas(env);
+    const hoy = isoD(ahoraBA());
+    let G = [], conf = {}, err = '';
+    try { ({ G, conf } = await estadoDias(env, [DESDE, sumar(hoy, -60)].sort()[1], sumar(hoy, 7))); } catch (e) { err = e.message; }
+    const P = pendientesDe(G, conf);
+    const pasados = G.filter((g) => g.f <= hoy && !P.includes(g)).reverse();
+    const futuros = G.filter((g) => g.f > hoy);
+    const perd = G.filter((g) => g.f < hoy && (!conf[g.k] || conf[g.k].estado === 'no')).length;
+    const pub = G.filter((g) => conf[g.k] && conf[g.k].estado !== 'no').length;
+    const hora = (ms) => new Date(ms - ZONA_MS).toISOString().slice(5, 16).replace('T', ' ').replace(/^(\d\d)-(\d\d)/, '$2/$1');
+    const cuerpo = `
+    <h1>Publicaciones</h1>
+    <p class="bajada">Seguimiento de lo que publica el CEER según el calendario: los indicadores con pestaña en la página de publicaciones y las difusiones propias. Desde las 16 se responde si se publicó lo del día.</p>
+    ${err ? error('Calendario: ' + err) : ''}
+    <section><h2>Falta responder</h2>
+      ${P.length ? `<div class="tabla"><table><tr><th>Día</th><th>Indicador</th><th></th></tr>${P.map(filaPend).join('')}</table></div>` : '<p class="texto">No hay nada pendiente.</p>'}
+    </section>
+    <section><h2>Respondidas</h2>
+      <p class="texto">Desde el ${esc(fechaL(DESDE))}: ${pub} publicadas y ${perd} perdidas (no publicadas o sin respuesta). Se pueden cambiar.</p>
+      <div class="tabla"><table><tr><th>Día</th><th>Indicador</th><th>Respuesta</th><th></th></tr>
+      ${pasados.map((g) => `<tr><td>${esc(fechaLM(g.f))}</td><td>${esc(g.pestana)}</td><td>${conf[g.k] ? `${ETIQ[conf[g.k].estado] || 'Publicado'} <span class="ayuda">${esc(conf[g.k].quien)}, ${hora(conf[g.k].cuando)}</span>` : 'Sin respuesta'}</td><td>${botonesPanel(g, conf[g.k] ? conf[g.k].estado : '')}</td></tr>`).join('') || '<tr><td colspan="4">Todavía no hay respuestas.</td></tr>'}
+      </table></div>
+    </section>
+    <section><h2>Próximos siete días</h2>
+      <div class="tabla"><table><tr><th>Día</th><th>Indicador</th></tr>${futuros.map((g) => `<tr><td>${esc(fechaLM(g.f))}</td><td>${esc(g.pestana)}<div class="ayuda">${g.items.map((i) => esc(i.org + ': ' + i.t)).join('<br>')}</div></td></tr>`).join('') || '<tr><td colspan="2">Sin publicaciones.</td></tr>'}</table></div>
+      <p class="texto" style="margin-top:12px"><a href="${PAGINA_PUB}#calendario" target="_blank" rel="noopener">Ver el calendario de la página de publicaciones ↗</a></p>
+    </section>`;
+    return pagina({ titulo: 'Publicaciones', u, activa: '/publicaciones', cuerpo });
+  }
+
+  async function confirmar(request, env) {
+    const { u, respuesta } = await exigir(request, env);
+    if (respuesta) return respuesta;
+    if (request.method !== 'POST') return redirigir('/publicaciones');
+    await tablas(env);
+    const f = await request.formData(), k = String(f.get('k') || ''), v = f.get('v') === 'no' ? 'no' : 'publicado';
+    if (/^\d{4}-\d{2}-\d{2}\|[\w-]+$/.test(k)) await responder(env, [k], v, u.nombre);
+    const vuelta = new URL(request.headers.get('referer') || '/publicaciones', 'https://x').pathname;
+    return redirigir(vuelta === '/' ? '/' : '/publicaciones');
+  }
+
+  /* mail propio de cada miembro (en /perfil): queda en la lista de los mails del calendario */
+  async function miMail(env, u) {
+    await tablas(env);
+    return await env.DB.prepare('SELECT email, activo FROM mail_destinatarios WHERE usuario = ? ORDER BY activo DESC LIMIT 1').bind(u.usuario).first();
+  }
+  async function guardarMiMail(env, u, email) {
+    await tablas(env);
+    email = String(email || '').trim().toLowerCase();
+    const actual = await miMail(env, u);
+    if (!email) { if (actual) await env.DB.prepare('DELETE FROM mail_destinatarios WHERE usuario = ?').bind(u.usuario).run(); return 'Sacaste tu mail de la lista.'; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('El mail no es válido.');
+    const otro = await env.DB.prepare('SELECT usuario FROM mail_destinatarios WHERE email = ?').bind(email).first();
+    if (otro && otro.usuario && otro.usuario !== u.usuario) throw new Error('Ese mail ya lo cargó otro miembro.');
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM mail_destinatarios WHERE usuario = ? AND email != ?').bind(u.usuario, email),
+      env.DB.prepare('INSERT INTO mail_destinatarios (email, nombre, activo, usuario) VALUES (?, ?, 1, ?) ON CONFLICT(email) DO UPDATE SET nombre = excluded.nombre, activo = 1, usuario = excluded.usuario').bind(email, u.nombre, u.usuario)
+    ]);
+    return `Listo: los mails del calendario te llegan a ${email}.`;
+  }
+
+  /* estado de las publicaciones para el calendario de la página de publicaciones (público, sin nombres) */
+  async function estadoPublico(request, env) {
+    await tablas(env);
+    const { results } = await env.DB.prepare('SELECT unidad, estado FROM mail_publicado WHERE unidad >= ?').bind(DESDE).all();
+    const ba = ahoraBA();
+    const cuerpo = JSON.stringify({ desde: DESDE, hoy: isoD(ba), minutos: ba.getUTCHours() * 60 + ba.getUTCMinutes(), horaConfirmar: HORA_CONFIRMAR, estados: Object.fromEntries(results.map((r) => [r.unidad, r.estado])) });
+    return new Response(cuerpo, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60', 'access-control-allow-origin': '*' } });
   }
 
   async function baja(request, env, url) {
@@ -410,5 +523,5 @@ export function rutasMailing(h) {
       <form method="post" action="/baja"><input type="hidden" name="e" value="${esc(em)}"><input type="hidden" name="s" value="${esc(s)}"><button class="boton" type="submit">Darme de baja</button></form></div>` });
   }
 
-  return { '/mailing': mailing, '/mailing/vista': vista, '/publicado': publicado, '/baja': baja };
+  return { rutas: { '/mailing': mailing, '/mailing/vista': vista, '/publicado': publicado, '/baja': baja, '/publicaciones': publicaciones, '/confirmar': confirmar, '/estado-publicaciones.json': estadoPublico }, bloqueInicio, miMail, guardarMiMail };
 }

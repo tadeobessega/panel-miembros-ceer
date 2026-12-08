@@ -31,6 +31,8 @@ contraseña.
 | `/intercambio-comercial-provincial/` | Página de exportaciones por provincia (OPEX 2002-2025) |
 | `/licitaciones` | Licitaciones del Tesoro: cargar el rollover que informa Finanzas (se guarda en `datos/licitaciones-manual.json` de publicaciones-ceer) |
 | `/mailing` | Solo administradores: mails del calendario de publicaciones (destinatarios, pruebas, salida, confirmaciones) |
+| `/publicaciones` | Seguimiento de lo publicado: responder si se publicó cada indicador del calendario (desde las 16 del día), historial y publicaciones perdidas |
+| `/estado-publicaciones.json` | Público, sin nombres: estado de cada publicación; lo lee el calendario de publicaciones-ceer |
 | `/publicado`, `/baja` | Enlaces firmados de los mails: confirmar que se publicó un indicador y darse de baja (sin sesión) |
 | `/admin` | Solo administradores: crear cuentas, restablecer claves, activar o desactivar, editar accesos |
 | `/salir` | Cierra la sesión |
@@ -94,9 +96,9 @@ corre `npm run datos` allá.
 
 - Lo corre el cron de cada 5 minutos. Cada mail sale una vez (tabla `mail_envios`) y solo dentro de las dos horas
   siguientes a su horario; si falla el envío a todos, se reintenta en la corrida siguiente. Un día sin publicaciones no sale nada.
-- La confirmación es por día e indicador y vale para todos (tabla `mail_publicado`). El botón del mail abre una página
+- La respuesta es por día e indicador ("se publicó" o "no se publicó") y vale para todos (tabla `mail_publicado`). Se responde desde el mail, desde el inicio del panel (que muestra lo pendiente a partir de las 16) o desde `/publicaciones`. Lo que no se publicó o quedó sin respuesta es una publicación perdida: se ve en el calendario de la página de publicaciones, que lee `/estado-publicaciones.json`. El seguimiento empieza el 8 de diciembre de 2026. El botón del mail abre una página
   del panel que pide un clic más, para que los revisores de enlaces del correo no lo marquen solos.
-- La lista se edita en `/mailing`; arranca con tadeobessega@gmail.com. Cada mail trae un enlace para darse de baja.
+- Cada miembro registra su mail en `/perfil` y queda en la lista (el inicio del panel se lo recuerda a quien no lo cargó). Los administradores también la editan en `/mailing`. Cada mail trae un enlace para darse de baja.
 - Salida: un web app de Google Apps Script (`mailing/apps-script.gs`) que manda desde el Gmail de Tadeo
   (cuota de una cuenta personal: 100 destinatarios por día). La URL y la clave se cargan en `/mailing` y quedan en la base
   (`mail_config`). Alternativa: secreto `RESEND_API_KEY` (y `MAIL_DESDE`) en el Worker.

@@ -181,7 +181,8 @@ const RUTAS = {
 /* mails del calendario: /mailing (admin), /mailing/vista, /publicado y /baja (enlaces firmados de los mails) */
 /* envueltas en funciones: ok, error y redirigir se definen más abajo */
 const ayudasMailing = () => ({ exigir: (...a) => exigir(...a), pagina: (...a) => pagina(...a), esc: (t) => esc(t), ok: (t) => ok(t), error: (t) => error(t), redirigir: (...a) => redirigir(...a), leerRepo: (...a) => leerRepo(...a) });
-Object.assign(RUTAS, rutasMailing(ayudasMailing()));
+const MAILING = rutasMailing(ayudasMailing());
+Object.assign(RUTAS, MAILING.rutas);
 
 /* ---------------- sesión ---------------- */
 async function sesion(request, env) {
@@ -256,6 +257,8 @@ async function panel(request, env) {
   const cuerpo = `
     <h1>Panel de miembros del CEER</h1>
     <p class="bajada">Accesos a los sitios, tableros, herramientas y archivos del centro.</p>
+    ${await MAILING.bloqueInicio(env)}
+    ${(await MAILING.miMail(env, u)) ? '' : `<p class="msj">Registrá tu mail en <a href="/perfil">tu perfil</a> para recibir las alertas del calendario de publicaciones.</p>`}
     ${secciones.length ? secciones.map((s) => `
       <section><h2>${esc(s.nombre)}</h2><div class="accesos">${s.accesos.map(tarjetaAcceso).join('')}</div></section>`).join('')
       : aviso('Todavía no hay accesos', u.rol === 'admin' ? 'Cargalos desde Administración.' : 'Pronto van a aparecer acá.')}`;
@@ -291,8 +294,11 @@ async function perfil(request, env) {
   const { u, respuesta } = await exigir(request, env);
   if (respuesta) return respuesta;
   let msj = '';
-  if (request.method === 'POST') {
-    const f = await request.formData();
+  const f0 = request.method === 'POST' ? await request.formData() : null;
+  if (f0 && f0.has('mail_alertas')) {
+    try { msj = ok(await MAILING.guardarMiMail(env, u, f0.get('mail_alertas'))); } catch (e) { msj = error(e.message); }
+  } else if (request.method === 'POST') {
+    const f = f0;
     const pedido = String(f.get('github') || '').trim().replace(/^@/, '').replace(/^https?:\/\/github\.com\//i, '').replace(/\/.*$/, '');
     if (!pedido) {
       if (u.github) await quitarAcceso(env, u.github);
@@ -334,6 +340,16 @@ async function perfil(request, env) {
         </form>
         ${u.github ? `<p class="estado-gh"><a href="https://github.com/${esc(u.github)}" target="_blank" rel="noopener" class="mono">github.com/${esc(u.github)}</a> · ${esc(u.github_estado || 'sin revisar')}</p>
           <p class="estado-gh"><a href="https://github.com/notifications" target="_blank" rel="noopener">Ver invitaciones pendientes en GitHub ↗</a></p>` : ''}
+      </div>
+    </section>
+    <section><h2>Alertas por mail</h2>
+      <div class="caja">
+        <p class="texto">Cargá tu mail y te llegan las alertas del calendario de publicaciones: el día anterior a las 16, el mismo día a las 12, la consulta de las 16:30 y el recordatorio de las 18 para responder si se publicó, y los lunes la semana por delante.</p>
+        <form method="post" action="/perfil" class="form fila">
+          <label>Mail<input name="mail_alertas" type="email" value="${esc((await MAILING.miMail(env, u))?.email || '')}" placeholder="nombre@gmail.com" autocapitalize="none" spellcheck="false"></label>
+          <div class="botones"><button class="boton" type="submit">Guardar</button></div>
+        </form>
+        ${(await MAILING.miMail(env, u))?.activo === 0 ? '<p class="estado-gh">Te diste de baja desde un mail: guardalo de nuevo para volver a recibirlos.</p>' : ''}
       </div>
     </section>
     <section><h2>Contraseña</h2>
@@ -567,6 +583,7 @@ const FAVICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www
 function pagina({ titulo, u = null, activa = '', cuerpo }, status = 200) {
   const nav = u ? `<nav>
       <a href="/"${activa === '/' ? ' class="activa"' : ''}>Accesos</a>
+      <a href="/publicaciones"${activa === '/publicaciones' ? ' class="activa"' : ''}>Publicaciones</a>
       <a href="/licitaciones"${activa === '/licitaciones' ? ' class="activa"' : ''}>Licitaciones</a>
       ${u.rol === 'admin' ? `<a href="/mailing"${activa === '/mailing' ? ' class="activa"' : ''}>Mails</a>` : ''}
       ${u.rol === 'admin' ? `<a href="/admin"${activa === '/admin' ? ' class="activa"' : ''}>Administración</a>` : ''}
@@ -680,6 +697,9 @@ h3.sub{margin:32px 0 12px;font-family:var(--mono);font-weight:700;font-size:18px
 .msj.clave p{margin:0 0 8px}.msj.clave p:last-child{margin:0}
 .tabla{overflow-x:auto;background:#fff;border:1px solid var(--n200)}
 .boton.chico{font-size:13px;padding:6px 12px}
+.boton.gris{background:#fff;color:var(--tinta);box-shadow:inset 0 0 0 1px var(--n200)}.boton.gris:hover{background:var(--n50)}
+.boton.rojo{background:var(--rojo-600)}
+.msj a{color:var(--azul-600)}
 td .ayuda{color:var(--n600);font-size:13px}
 table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:left;font-size:13px;font-weight:600;color:var(--n600);padding:12px 16px;border-bottom:1px solid var(--n200)}
@@ -702,7 +722,7 @@ footer .links a:hover{color:#fff}
   .contenedor{padding:0 20px}
   h1{font-size:34px;line-height:42px}
   .marca{gap:10px}.marca .producto{font-size:16px}
-  nav{gap:16px}nav .ocultable{display:none}
+  nav{gap:14px;font-size:13px;overflow-x:auto;max-width:62vw;scrollbar-width:none}nav .ocultable{display:none}
   .caja{padding:24px}
   .acceso-form .ancho{grid-column:auto}
   .eliminar-acceso{position:static;margin-top:12px}
