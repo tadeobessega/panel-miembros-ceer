@@ -20,16 +20,87 @@ function nombreToken(env) { if (!env.GITHUB_TOKEN && env.GITHUB_TOKEM) env.GITHU
    repetir cada 5 minutos hasta que el INDEC suba el dato. */
 const REPO_PUB = 'tadeobessega/publicaciones-ceer';
 async function dispararIndec(env) {
-  const h = { authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'panel-miembros-ceer', 'x-github-api-version': '2022-11-28' };
-  const r = await fetch(`https://api.github.com/repos/${REPO_PUB}/contents/datos/indec-estado.json?ref=main`, { headers: { ...h, accept: 'application/vnd.github.raw+json' } });
+  await dispararSiToca(env, 'datos/indec-estado.json', 'datos-indec.yml', 'INDEC');
+  /* licitaciones del Tesoro: desde las 15:05 del día de licitación, hasta que Finanzas publique el resultado */
+  await dispararSiToca(env, 'datos/licitaciones-estado.json', 'datos-licitaciones.yml', 'Licitaciones');
+}
+const ghHeaders = (env) => ({ authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'panel-miembros-ceer', 'x-github-api-version': '2022-11-28' });
+async function dispararSiToca(env, archivo, accion, nombre) {
+  const h = ghHeaders(env);
+  const r = await fetch(`https://api.github.com/repos/${REPO_PUB}/contents/${archivo}?ref=main`, { headers: { ...h, accept: 'application/vnd.github.raw+json' } });
   if (!r.ok) return;
   const e = await r.json();
   if (!e.proxima || new Date(e.proxima) > new Date()) return;
-  const q = await fetch(`https://api.github.com/repos/${REPO_PUB}/actions/workflows/datos-indec.yml/runs?per_page=5`, { headers: h });
+  const q = await fetch(`https://api.github.com/repos/${REPO_PUB}/actions/workflows/${accion}/runs?per_page=5`, { headers: h });
   const j = q.ok ? await q.json() : { workflow_runs: [] };
   if ((j.workflow_runs || []).some((x) => x.status !== 'completed' && Date.now() - new Date(x.created_at) < 15 * 60e3)) return;
-  const d = await fetch(`https://api.github.com/repos/${REPO_PUB}/actions/workflows/datos-indec.yml/dispatches`, { method: 'POST', headers: h, body: JSON.stringify({ ref: 'main' }) });
-  console.log('INDEC: acción disparada', d.status);
+  const d = await fetch(`https://api.github.com/repos/${REPO_PUB}/actions/workflows/${accion}/dispatches`, { method: 'POST', headers: h, body: JSON.stringify({ ref: 'main' }) });
+  console.log(`${nombre}: acción disparada`, d.status);
+}
+
+/* Licitaciones del Tesoro: el rollover lo informa Finanzas (no está en la página de resultados). Se carga acá y se
+   guarda en datos/licitaciones-manual.json del repo publicaciones-ceer; el push hace que la página se actualice sola. */
+const MANUAL_LIC = 'datos/licitaciones-manual.json';
+const b64 = (t) => { const b = new TextEncoder().encode(t); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); };
+const deB64 = (t) => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
+async function leerRepo(env, archivo) {
+  const r = await fetch(`https://api.github.com/repos/${REPO_PUB}/contents/${archivo}?ref=main`, { headers: ghHeaders(env) });
+  if (!r.ok) return null;
+  const j = await r.json();
+  return { sha: j.sha, texto: j.content ? deB64(j.content) : null, url: j.download_url };
+}
+async function licitaciones(request, env) {
+  const { u, respuesta } = await exigir(request, env);
+  if (respuesta) return respuesta;
+  let msj = '';
+  if (!env.GITHUB_TOKEN) msj = error('Falta configurar el token de GitHub del panel.');
+  else if (request.method === 'POST') {
+    const f = await request.formData();
+    const fecha = String(f.get('fecha') || ''), v = Number(String(f.get('rollover') || '').replace(/\./g, '').replace(',', '.')), fuente = String(f.get('fuente') || '').trim().slice(0, 140) || 'Secretaría de Finanzas';
+    const borrar = f.get('borrar') === '1';
+    if (!/^\d{4}-\d\d-\d\d$/.test(fecha)) msj = error('Elegí la licitación.');
+    else if (!borrar && !(v > 0 && v < 1000)) msj = error('El rollover tiene que ser un porcentaje, por ejemplo 104,87.');
+    else {
+      for (let intento = 0; intento < 3; intento++) {
+        const a = await leerRepo(env, MANUAL_LIC);
+        const d = a && a.texto ? JSON.parse(a.texto) : {};
+        if (borrar) delete d[fecha]; else d[fecha] = { rollover: Math.round(v * 100) / 100, fuente, cargado: `${u.nombre} (${new Date().toISOString().slice(0, 10)})` };
+        const orden = Object.fromEntries(Object.keys(d).sort().map((k) => [k, d[k]]));
+        const r = await fetch(`https://api.github.com/repos/${REPO_PUB}/contents/${MANUAL_LIC}`, { method: 'PUT', headers: ghHeaders(env),
+          body: JSON.stringify({ message: `Licitación del ${fecha}: ${borrar ? 'se borra el rollover' : 'rollover ' + String(v).replace('.', ',') + '%'} (cargado por ${u.nombre} en el panel)`, content: b64(JSON.stringify(orden, null, 2) + '\n'), ...(a ? { sha: a.sha } : {}) }) });
+        if (r.ok) { msj = ok(borrar ? 'Rollover borrado.' : 'Guardado. La página de publicaciones se actualiza sola en uno o dos minutos.'); break; }
+        if (r.status !== 409 || intento === 2) { msj = error(`GitHub no aceptó el cambio (${r.status}). Revisá que el token tenga permiso de escritura en ${REPO_PUB}.`); break; }
+      }
+    }
+  }
+  let lic = [], manual = {};
+  try { const a = await leerRepo(env, 'datos/licitaciones.json'); if (a) { const t = a.texto || await (await fetch(a.url)).text(); lic = JSON.parse(t).licitaciones || []; } } catch (e) { console.log('licitaciones:', e.message); }
+  try { const a = await leerRepo(env, MANUAL_LIC); if (a && a.texto) manual = JSON.parse(a.texto); } catch (e) {}
+  const fechaC = (f) => `${+f.slice(8)}/${+f.slice(5, 7)}/${f.slice(0, 4)}`, bill = (v) => (v / 1e6).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const ultimas = lic.slice(-12).reverse();
+  const sinCargar = ultimas.find((l) => !manual[l.fecha]);
+  const cuerpo = `
+    <h1>Licitaciones del Tesoro</h1>
+    <p class="bajada">El resultado de cada licitación se lee solo de la Secretaría de Finanzas. El rollover no está en esa página: cargalo acá cuando Finanzas lo informe (lo publica en X junto con el resultado) y la pestaña de licitaciones de la página de publicaciones se actualiza sola.</p>
+    ${msj}
+    <section><h2>Cargar el rollover</h2>
+      <div class="caja">
+        <form method="post" action="/licitaciones" class="form fila">
+          <label>Licitación<select name="fecha">${ultimas.map((l) => `<option value="${l.fecha}"${sinCargar && l.fecha === sinCargar.fecha ? ' selected' : ''}>${fechaC(l.fecha)}${manual[l.fecha] ? ' (cargado)' : ''}</option>`).join('')}</select></label>
+          <label>Rollover (%)<input name="rollover" inputmode="decimal" placeholder="104,87" required></label>
+          <label>Fuente<input name="fuente" value="Secretaría de Finanzas"></label>
+          <div class="botones"><button class="boton" type="submit">Guardar</button></div>
+        </form>
+      </div>
+    </section>
+    <section><h2>Últimas licitaciones</h2>
+      <div class="tabla"><table><tr><th>Licitación</th><th>Adjudicado (billones)</th><th>Rollover</th><th>Vida promedio (días)</th><th></th></tr>
+      ${ultimas.map((l) => `<tr><td>${fechaC(l.fecha)}</td><td>${bill(l.adjudicado)}</td><td>${manual[l.fecha] ? esc(String(manual[l.fecha].rollover).replace('.', ',') + '%') + ` <span class="ayuda">${esc(manual[l.fecha].fuente || '')}</span>` : 'sin cargar'}</td><td>${Math.round(l.vida)}</td>
+        <td>${manual[l.fecha] ? `<form method="post" action="/licitaciones"><input type="hidden" name="fecha" value="${l.fecha}"><input type="hidden" name="borrar" value="1"><button class="boton chico" type="submit">Borrar</button></form>` : ''}</td></tr>`).join('') || '<tr><td colspan="5">Todavía no hay datos.</td></tr>'}
+      </table></div>
+      <p class="texto"><a href="https://publicaciones-ceer.tadeobessega.workers.dev/#licitaciones" target="_blank" rel="noopener">Ver la pestaña de licitaciones ↗</a></p>
+    </section>`;
+  return pagina({ titulo: 'Licitaciones', u, activa: '/licitaciones', cuerpo });
 }
 
 export default {
@@ -96,6 +167,7 @@ const RUTAS = {
   '/clave': clave,
   '/perfil': perfil,
   '/admin': admin,
+  '/licitaciones': licitaciones,
   '/estado-github': async (request, env) => new Response(JSON.stringify(await chequeoToken(env), null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } }),
   '/favicon.ico': async () => new Response(null, { status: 204 })
 };
@@ -484,6 +556,7 @@ const FAVICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www
 function pagina({ titulo, u = null, activa = '', cuerpo }, status = 200) {
   const nav = u ? `<nav>
       <a href="/"${activa === '/' ? ' class="activa"' : ''}>Accesos</a>
+      <a href="/licitaciones"${activa === '/licitaciones' ? ' class="activa"' : ''}>Licitaciones</a>
       ${u.rol === 'admin' ? `<a href="/admin"${activa === '/admin' ? ' class="activa"' : ''}>Administración</a>` : ''}
       <a href="/perfil" class="${activa === '/perfil' ? 'activa' : ''}" title="Tu perfil: GitHub y contraseña">${esc(u.nombre.split(' ')[0])}</a>
       <form method="post" action="/salir"><button type="submit">Salir</button></form>
@@ -594,6 +667,8 @@ h3.sub{margin:32px 0 12px;font-family:var(--mono);font-weight:700;font-size:18px
 .msj.clave{border-left-color:var(--tinta);background:#fde3c0}
 .msj.clave p{margin:0 0 8px}.msj.clave p:last-child{margin:0}
 .tabla{overflow-x:auto;background:#fff;border:1px solid var(--n200)}
+.boton.chico{font-size:13px;padding:6px 12px}
+td .ayuda{color:var(--n600);font-size:13px}
 table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:left;font-size:13px;font-weight:600;color:var(--n600);padding:12px 16px;border-bottom:1px solid var(--n200)}
 td{padding:12px 16px;border-bottom:1px solid var(--n200);vertical-align:middle}

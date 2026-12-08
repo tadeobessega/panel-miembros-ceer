@@ -29,6 +29,7 @@ contraseña.
 | `/perfil` | Usuario de GitHub de cada miembro y acceso a la contraseña |
 | `/clave` | Cambiar la contraseña propia |
 | `/intercambio-comercial-provincial/` | Página de exportaciones por provincia (OPEX 2002-2025) |
+| `/licitaciones` | Licitaciones del Tesoro: cargar el rollover que informa Finanzas (se guarda en `datos/licitaciones-manual.json` de publicaciones-ceer) |
 | `/admin` | Solo administradores: crear cuentas, restablecer claves, activar o desactivar, editar accesos |
 | `/salir` | Cierra la sesión |
 
@@ -66,3 +67,10 @@ en `/admin`.
 Van en `public/<ruta>/index.html` y se agregan a `PAGINAS` en `worker/index.js`. El Worker pide
 sesión antes de servirlas. La de intercambio comercial provincial se arma con los datos agregados de
 OPEX 2002-2025 (el CSV de 85 MB no está en el repo).
+
+## Disparo de las acciones de publicaciones-ceer
+
+Cada 5 minutos el Worker lee `datos/indec-estado.json` y `datos/licitaciones-estado.json` del repo `publicaciones-ceer`.
+Si ya pasó la hora de `proxima` (16:01 del día de un dato del INDEC; 15:05 del día de una licitación del Tesoro) y la
+acción correspondiente (`datos-indec.yml` o `datos-licitaciones.yml`) no está corriendo, la dispara. Para cargar el rollover
+desde `/licitaciones`, el token necesita permiso de escritura de contenido en `publicaciones-ceer`.
