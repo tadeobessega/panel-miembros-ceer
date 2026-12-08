@@ -133,3 +133,10 @@ mail o desde la página (`/newsletter/salir`). Esas tres rutas aceptan POST solo
 
 Con el Gmail del CEER solo para el newsletter entran unas 90 personas por día (las alertas salen aparte, del Gmail de Tadeo).
 Cada cuenta de Gmail más con uso "newsletter" suma unas 95. Más allá de unos cientos conviene un dominio propio con un servicio de envío.
+
+## Datos del INDEC para el monitor económico
+
+`worker/puente-monitor.js`, en el cron horario: copia del bot de publicaciones (privado) al repo público del sitio
+(`estudiosrenovacion`, `pages/monitor/indec-ceer.json`) solo las series que el monitor no tenía (minería, capacidad
+instalada, PIB trimestral, turismo, dotación del Estado), sin las de los índices propios. Escribe solo si cambió algo.
+Necesita que el token de GitHub tenga permiso de escritura en `estudiosrenovacion`.

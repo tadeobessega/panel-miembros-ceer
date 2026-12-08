@@ -8,6 +8,7 @@ import { usuarioGitHub, darAcceso, quitarAcceso, estadoBackups, chequeoToken, DU
 import { rutasMailing, correrMailing } from './mailing.js';
 import { rutasNewsletter, correrNewsletter } from './newsletter.js';
 import { drenar } from './correo.js';
+import { puenteMonitor } from './puente-monitor.js';
 
 const ORIGEN = 'https://panel-miembros-ceer.tadeobessega.workers.dev';
 
@@ -147,6 +148,8 @@ export default {
       try { await correrNewsletter(env, ayudasMailing()); } catch (e) { console.log('Newsletter:', e.message); }
       try { await drenar(env); } catch (e) { console.log('Cola de mails:', e.message); }
     }
+    /* cada hora: datos del INDEC del bot al monitor económico público (worker/puente-monitor.js) */
+    if (!cadaCinco) { try { console.log('Monitor:', await puenteMonitor(env)); } catch (e) { console.log('Monitor:', e.message); } }
     /* cada 5 minutos: dispara la actualización de los datos del INDEC si hay una publicación esperando */
     if (cadaCinco) { try { await dispararIndec(env); } catch (e) { console.log('INDEC:', e.message); } }
     /* los que quedaron sin acceso porque faltaba el token se revisan primero, y también en la corrida de cada 5 minutos */
