@@ -77,7 +77,7 @@ function ultimos(U) {
 /* aviso del pie, con los enlaces del suscriptor (se completan por destinatario) */
 const AVISO = `Te llega porque te suscribiste al resumen del CEER. <a href="{{BAJA}}" style="color:${C.GRIS}">Darme de baja</a>.`;
 const AVISO_COMPARTIDO = 'Te llega porque alguien del CEER te lo compartió. Para recibirlo cada viernes, entrá a la página del resumen con tu mail y tu nombre.';
-const grafico = (src, alt) => src ? `<img src="${src}" width="576" alt="${e(alt)}" style="display:block;width:100%;max-width:576px;height:auto;border:1px solid ${C.LINEA};margin:4px 0 14px">` : '';
+const grafico = (src, alt) => src ? `<img src="${src}" width="600" alt="${e(alt)}" style="display:block;width:100%;max-width:600px;box-sizing:border-box;height:auto;border:1px solid ${C.LINEA};margin:4px 0 14px">` : '';
 
 const MC = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const dmc = (f) => `${+f.slice(8)}-${MC[+f.slice(5, 7) - 1]}`;
