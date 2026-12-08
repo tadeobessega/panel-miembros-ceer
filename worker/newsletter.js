@@ -76,6 +76,7 @@ function ultimos(U) {
 
 /* aviso del pie, con los enlaces del suscriptor (se completan por destinatario) */
 const AVISO = `Te llega porque te suscribiste al resumen del CEER. <a href="{{BAJA}}" style="color:${C.GRIS}">Darme de baja</a>.`;
+const AVISO_COMPARTIDO = 'Te llega porque alguien del CEER te lo compartió. Para recibirlo cada viernes, entrá a la página del resumen con tu mail y tu nombre.';
 const grafico = (src, alt) => src ? `<img src="${src}" width="576" alt="${e(alt)}" style="display:block;width:100%;max-width:576px;height:auto;border:1px solid ${C.LINEA};margin:4px 0 14px">` : '';
 
 const MC = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -99,7 +100,7 @@ async function graficos(n) {
   }));
   return G;
 }
-export function mailSemanal(N, G = {}) {
+export function mailSemanal(N, G = {}, aviso = AVISO) {
   const sec = (t, img, alt, txt) => titulo2(t) + grafico(img, alt) + (txt ? parrafo(primeraOracion(txt)) : '');
   const indec = (N.indec || []).filter((b) => b.titulo && b.cifra);
   const cuerpo = destacados(N.destacados || []) +
@@ -110,7 +111,7 @@ export function mailSemanal(N, G = {}) {
     `<div style="margin-top:22px">${boton(`${RESUMEN}#${N.n}`, 'Leer la entrega completa')}${N.pdf ? boton(`${RESUMEN}numeros/${N.n}.pdf`, 'Descargar el PDF', 'blanco') : ''}</div>` + masCEER();
   const tit = titular(N.titular || ''), fecha = `${dmc(N.desde)} al ${dmc(N.hasta)}`;
   const asunto = `Resumen semanal #${N.n}${tit ? ': ' + tit : ''}`;
-  return { asunto, html: marco({ asunto, producto: `Resumen semanal #${N.n}`, fecha, titulo: tit || `Resumen semanal #${N.n}`, bajada: bajadaSemanal(N), preheader: bajadaSemanal(N), cuerpo, aviso: AVISO }),
+  return { asunto, html: marco({ asunto, producto: `Resumen semanal #${N.n}`, fecha, titulo: tit || `Resumen semanal #${N.n}`, bajada: bajadaSemanal(N), preheader: bajadaSemanal(N), cuerpo, aviso }),
     texto: `Resumen semanal #${N.n}, ${fecha}\n${tit}\n\n${(N.destacados || []).map((d) => `${d.r}: ${d.v} (${d.c || ''})`).join('\n')}\n\nLeelo completo: ${RESUMEN}#${N.n}\n\nDarte de baja: {{BAJA}}` };
 }
 
@@ -342,7 +343,9 @@ export function rutasNewsletter(h) {
         } else if (acc === 'invitar') {
           const lista = [...new Set(String(f.get('mails') || '').toLowerCase().split(/[\s,;]+/).filter(validoMail))];
           if (!lista.length) msj = error('No hay mails válidos.');
-          else { const I = await indice(h, env), N = I.length ? await numero(h, env, I[0].n) : null, m = mailInvitacion(N, '');
+          else { const I = await indice(h, env), N = await numero(h, env, I[0].n);
+            /* la invitación es la última entrega, con la cabecera elegida y un pie para quien todavía no está suscripto */
+            const m = mailSemanal(N, await graficos(N.n), AVISO_COMPARTIDO); m.texto = m.texto.replace(/\n\nDarte de baja.*$/s, '');
             await encolar(env, lista.map((para) => ({ para, asunto: m.asunto, html: m.html, texto: m.texto, tipo: 'confirmacion', ref: 'invitacion' })));
             try { await drenar(env, Math.min(lista.length, 10)); } catch {}
             msj = ok(`Invitación en la cola para ${lista.length} ${lista.length === 1 ? 'persona' : 'personas'}.`); }
@@ -384,7 +387,7 @@ export function rutasNewsletter(h) {
         </div>${vistaN === x.n ? `<iframe title="Mail de la entrega" style="width:100%;height:1100px;border:1px solid var(--n200);margin-top:14px;background:#fff" srcdoc="${esc(vista)}"></iframe>` : ''}</div>`; }).join('') || '<p class="texto">Todavía no hay entregas.</p>'}
     </section>
     <section><h2>Invitar</h2><div class="caja"><form method="post" action="/suscriptores" class="form"><input type="hidden" name="accion" value="invitar">
-      <label>Mails <span class="ayuda">(uno por línea o separados por comas: les llega una invitación para entrar al resumen, donde se suscriben)</span><textarea name="mails" rows="4"></textarea></label>
+      <label>Mails <span class="ayuda">(uno por línea o separados por comas: les llega la última entrega, con un pie que los invita a entrar a la página, donde se suscriben)</span><textarea name="mails" rows="4"></textarea></label>
       <div class="botones"><button class="boton" type="submit">Mandar invitaciones</button></div></form></div></section>
     <section><h2>Envío especial</h2><div class="caja"><form method="post" action="/suscriptores" class="form">
       <label>Asunto<input name="asunto" value="${v('asunto')}" required></label>
