@@ -120,7 +120,7 @@ export async function hayCupo(env, tipo) { return (await salidasPara(env, tipo))
    el cliente de correo no cargue imágenes externas */
 function imagenesInline(html) {
   const imagenes = {}; let n = 0;
-  html = html.replace(/<img src="(https:\/\/[^"]+\.png)"/g, (m, url) => { const cid = 'img' + (n++); imagenes[cid] = url; return `<img src="cid:${cid}"`; });
+  html = html.replace(/<img src="(https:\/\/[^"?]+\.png(?:\?[^"]*)?)"/g, (m, url) => { const cid = 'img' + (n++); imagenes[cid] = url; return `<img src="cid:${cid}"`; });
   return { html, imagenes };
 }
 async function mandarPorSalida(s, para, asunto, html0, texto) {

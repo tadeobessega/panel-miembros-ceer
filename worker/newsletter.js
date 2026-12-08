@@ -96,7 +96,8 @@ async function graficos(n) {
   const G = {};
   await Promise.all(['ipceer', 'riesgo', 'isceer'].map(async (k) => {
     const url = `${RESUMEN}numeros/${n}-${k}.png`;
-    try { const r = await fetch(url, { method: 'HEAD' }); G[k] = r.ok ? url : null; } catch { G[k] = null; }
+    /* la versión (etag) va en la dirección: Apps Script guarda las imágenes en caché por dirección y si no mandaría la vieja */
+    try { const r = await fetch(url, { method: 'HEAD' }); const v = (r.headers.get('etag') || '').replace(/[^\w]/g, '').slice(-16); G[k] = r.ok ? (v ? `${url}?v=${v}` : url) : null; } catch { G[k] = null; }
   }));
   return G;
 }
