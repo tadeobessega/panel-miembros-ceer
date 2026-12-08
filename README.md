@@ -144,3 +144,11 @@ Cada cuenta de Gmail más con uso "newsletter" suma unas 95. Más allá de unos 
 (`estudiosrenovacion`, `pages/monitor/indec-ceer.json`) solo las series que el monitor no tenía (minería, capacidad
 instalada, PIB trimestral, turismo, dotación del Estado), sin las de los índices propios. Escribe solo si cambió algo.
 Necesita que el token de GitHub tenga permiso de escritura en `estudiosrenovacion`.
+
+## Tráfico de las páginas del CEER
+
+`worker/trafico.js`. Cada página del CEER carga `https://panel-miembros-ceer.tadeobessega.workers.dev/v.js` (sin cookies), que
+avisa cada vista a `/v`. Se guarda agregado por día: vistas por sitio y página, visitantes únicos por día (con un resumen
+irreversible que se borra a los 40 días), de dónde llegan y país. Se ve en `/trafico` (solo administradores).
+Páginas con el contador: el panel, el resumen, el bot de publicaciones, el sitio de Estudios Renovación (con el monitor)
+y las demás que tengan el `<script defer src=".../v.js">` en su HTML.

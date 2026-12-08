@@ -9,6 +9,7 @@ import { rutasMailing, correrMailing } from './mailing.js';
 import { rutasNewsletter, correrNewsletter } from './newsletter.js';
 import { drenar } from './correo.js';
 import { puenteMonitor } from './puente-monitor.js';
+import { scriptTrafico, registrarVista, rutasTrafico } from './trafico.js';
 
 const ORIGEN = 'https://panel-miembros-ceer.tadeobessega.workers.dev';
 
@@ -121,6 +122,9 @@ export default {
         const hd = new Headers(r.headers); hd.set('cache-control', 'public, max-age=604800'); hd.set('access-control-allow-origin', '*');
         return new Response(r.body, { status: r.status, headers: hd });
       }
+      /* contador de tráfico: lo cargan y lo llaman las páginas del CEER (otros orígenes) */
+      if (url.pathname === '/v.js') return await scriptTrafico();
+      if (url.pathname === '/v') return await registrarVista(request, env);
       /* el alta del newsletter llega desde la página del resumen (otro origen): la ruta controla el origen */
       if (request.method === 'POST' && !['/newsletter/alta', '/newsletter/entrar', '/newsletter/salir'].includes(url.pathname) && !mismoOrigen(request, url)) return texto('Origen no permitido', 403);
       const pag = PAGINAS.find((x) => url.pathname === x || url.pathname.startsWith(x + '/'));
@@ -199,7 +203,7 @@ const RUTAS = {
 /* envueltas en funciones: ok, error y redirigir se definen más abajo */
 const ayudasMailing = () => ({ exigir: (...a) => exigir(...a), pagina: (...a) => pagina(...a), esc: (t) => esc(t), ok: (t) => ok(t), error: (t) => error(t), redirigir: (...a) => redirigir(...a), leerRepo: (...a) => leerRepo(...a) });
 const MAILING = rutasMailing(ayudasMailing());
-Object.assign(RUTAS, MAILING.rutas, rutasNewsletter(ayudasMailing()));
+Object.assign(RUTAS, MAILING.rutas, rutasNewsletter(ayudasMailing()), rutasTrafico(ayudasMailing()));
 
 /* ---------------- sesión ---------------- */
 async function sesion(request, env) {
@@ -604,6 +608,7 @@ function pagina({ titulo, u = null, activa = '', cuerpo }, status = 200) {
       <a href="/publicaciones"${activa === '/publicaciones' ? ' class="activa"' : ''}>Publicaciones</a>
       <a href="/licitaciones"${activa === '/licitaciones' ? ' class="activa"' : ''}>Licitaciones</a>
       ${u.rol === 'admin' ? `<a href="/mailing"${activa === '/mailing' ? ' class="activa"' : ''}>Mails</a>` : ''}
+      ${u.rol === 'admin' ? `<a href="/trafico"${activa === '/trafico' ? ' class="activa"' : ''}>Tráfico</a>` : ''}
       ${u.rol === 'admin' ? `<a href="/admin"${activa === '/admin' ? ' class="activa"' : ''}>Administración</a>` : ''}
       <a href="/perfil" class="${activa === '/perfil' ? 'activa' : ''}" title="Tu perfil: GitHub y contraseña">${esc(u.nombre.split(' ')[0])}</a>
       <form method="post" action="/salir"><button type="submit">Salir</button></form>
@@ -632,7 +637,7 @@ function pagina({ titulo, u = null, activa = '', cuerpo }, status = 200) {
     <a class="mono" href="mailto:ceerenovacion@gmail.com">ceerenovacion@gmail.com</a>
     <a href="https://estudiosrenovacion.com" target="_blank" rel="noopener">estudiosrenovacion.com</a></div>
 </div></footer>
-</body></html>`;
+<script defer src="https://panel-miembros-ceer.tadeobessega.workers.dev/v.js"></script></body></html>`;
   return new Response(html, {
     status,
     headers: {
