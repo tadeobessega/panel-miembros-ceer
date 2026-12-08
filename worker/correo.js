@@ -13,8 +13,8 @@
 export const ZONA_MS = 3 * 3600e3; // Buenos Aires: UTC−3 todo el año
 export const ORIGEN = 'https://panel-miembros-ceer.tadeobessega.workers.dev';
 export const LOTE = 20;
-export const PRIORIDAD = { alerta: 0, prueba: 0, confirmacion: 1, newsletter: 2 };
-const USO = { alerta: ['todos', 'alertas'], prueba: ['todos', 'alertas', 'newsletter'], confirmacion: ['todos', 'newsletter'], newsletter: ['todos', 'newsletter'] };
+export const PRIORIDAD = { alerta: 0, prueba: 0, prueba_news: 0, confirmacion: 1, newsletter: 2 };
+const USO = { alerta: ['todos', 'alertas'], prueba: ['todos', 'alertas'], prueba_news: ['todos', 'newsletter'], confirmacion: ['todos', 'newsletter'], newsletter: ['todos', 'newsletter'] };
 
 export const ahoraBA = (ms = Date.now()) => new Date(ms - ZONA_MS);
 export const isoD = (d) => d.toISOString().slice(0, 10);
@@ -114,8 +114,16 @@ async function salidasPara(env, tipo) {
 }
 export async function hayCupo(env, tipo) { return (await salidasPara(env, tipo)).reduce((a, s) => a + Math.min(s.cuota - s.usados, s.dia === isoD(ahoraBA()) && s.quedan != null ? s.quedan - 2 : 1e9), 0); }
 
-async function mandarPorSalida(s, para, asunto, html, texto) {
-  const r = await fetch(s.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ clave: s.clave, para, asunto, html, texto, nombre: 'CEER' }) });
+/* las imágenes (logo, gráficos) viajan como cid: Apps Script las baja y las mete adentro del mail, así se ven aunque
+   el cliente de correo no cargue imágenes externas */
+function imagenesInline(html) {
+  const imagenes = {}; let n = 0;
+  html = html.replace(/<img src="(https:\/\/[^"]+\.png)"/g, (m, url) => { const cid = 'img' + (n++); imagenes[cid] = url; return `<img src="cid:${cid}"`; });
+  return { html, imagenes };
+}
+async function mandarPorSalida(s, para, asunto, html0, texto) {
+  const { html, imagenes } = imagenesInline(html0);
+  const r = await fetch(s.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ clave: s.clave, para, asunto, html, texto, imagenes, nombre: 'CEER' }) });
   const t = await r.text();
   let j; try { j = JSON.parse(t); } catch { throw new Error(`Apps Script respondió ${r.status}: ${t.slice(0, 120)}`); }
   if (!j.ok) throw Object.assign(new Error('Apps Script: ' + (j.error || 'error')), { cuota: /too many times|limit|cuota|quota/i.test(j.error || '') });
@@ -166,9 +174,10 @@ export async function drenar(env, max = LOTE) {
 }
 
 /* envío inmediato (pruebas desde /mailing): pasa por la cola pero se drena en el acto */
-export async function enviarYa(env, m) {
-  await encolar(env, [{ ...m, tipo: 'prueba' }]);
-  const r = await env.DB.prepare("SELECT id FROM mail_cola WHERE para = ? AND tipo = 'prueba' ORDER BY id DESC LIMIT 1").bind(m.para).first();
+export async function enviarYa(env, m, uso = 'alertas') {
+  const tipo = uso === 'newsletter' ? 'prueba_news' : 'prueba';
+  await encolar(env, [{ ...m, tipo }]);
+  const r = await env.DB.prepare('SELECT id FROM mail_cola WHERE para = ? AND tipo = ? ORDER BY id DESC LIMIT 1').bind(m.para, tipo).first();
   await drenar(env, 3);
   const f = await env.DB.prepare('SELECT estado, error FROM mail_cola WHERE id = ?').bind(r.id).first();
   if (f.estado !== 'enviado') throw new Error(f.error || 'no hay cupo en ninguna salida hoy: queda en la cola');

@@ -1,19 +1,19 @@
-/* Newsletter del resumen semanal del CEER.
+/* Newsletter del resumen del CEER: una sola suscripción, que recibe el resumen semanal y los envíos especiales.
 
-   Alta: el formulario de la página del resumen (publicaciones-ceer/resumen) manda el mail, el nombre y la frecuencia
-   (semanal o mensual) a /newsletter/alta. Queda pendiente hasta que la persona confirma desde el mail que le llega
-   (doble confirmación: nadie puede anotar a otro). Cada mail del newsletter trae enlaces firmados para darse de baja y
-   para cambiar la frecuencia.
+   Entrada y alta: la página del resumen (https://resumen-ceer.tadeobessega.workers.dev) pide el mail al entrar, como la
+   entrada del panel pero sin contraseña. /newsletter/entrar dice si ese mail ya está suscripto (y con qué nombre, para
+   el saludo); si no, la página pide el nombre y la aceptación y llama a /newsletter/alta. El alta queda pendiente hasta
+   que la persona confirma desde el mail (doble confirmación: nadie puede anotar a otro); mientras tanto puede leer.
+   La baja se hace desde cualquier mail (enlace firmado) o desde la página del resumen (/newsletter/salir).
 
    Envíos (cron de cada 5 minutos, worker/index.js):
-     semanal  cuando aparece un número nuevo en resumen/numeros/indice.json (los viernes a las 9 lo publica la acción
-              de GitHub), a los suscriptores semanales. Solo números publicados hace menos de 3 días.
-     mensual  con el primer número de cada mes, a los suscriptores mensuales: los números publicados el mes anterior.
-   Todo va a la cola de worker/correo.js con prioridad baja: lo que no entra en el cupo diario de Gmail sale al otro día.
-
-   Límites (todo gratis): unos 100 mails por día por cada cuenta de Gmail con su Apps Script (se suman salidas en
-   /mailing); Cloudflare: 20 mails por corrida del cron (240 por hora), D1 sin problemas para miles de suscriptores. */
-import { ORIGEN, ahoraBA, isoD, e, C, MONO, SANS, marco, boton, firmar, firmaOk, encolar, drenar, tablasCorreo, hayCupo } from './correo.js';
+     semanal    cuando aparece un número nuevo en resumen/numeros/indice.json (los viernes a las 9 lo publica la acción
+                de GitHub). Solo números publicados hace menos de 3 días. Lleva el gráfico del IPCEER si la acción generó
+                resumen/numeros/N-ipceer.png.
+     especiales se arman y se mandan a mano desde /suscriptores.
+   Todo va a la cola de worker/correo.js por la salida "newsletter" (el Gmail del CEER): lo que no entra en el cupo diario
+   sale al otro día. Límites en el README. */
+import { ORIGEN, ahoraBA, isoD, e, C, MONO, SANS, marco, boton, firmar, firmaOk, encolar, drenar, tablasCorreo, hayCupo, enviarYa } from './correo.js';
 
 const PUB = 'https://publicaciones-ceer.tadeobessega.workers.dev';
 const RESUMEN = 'https://resumen-ceer.tadeobessega.workers.dev/'; // página pública del resumen (Worker propio, sin enlaces al bot)
@@ -21,7 +21,7 @@ const MONITOR = 'https://estudiosrenovacion.com/pages/monitor/';
 const ORIGENES_ALTA = ['https://resumen-ceer.tadeobessega.workers.dev', PUB];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MAX_CONFIRMACIONES_DIA = 60; // tope de mails de confirmación por día (frena abusos del formulario)
-export const CONSENTIMIENTO = 'Acepto recibir por mail el resumen del CEER con la frecuencia elegida. Me puedo dar de baja cuando quiera desde cualquier mail.';
+export const CONSENTIMIENTO = 'Acepto recibir por mail el resumen semanal y los envíos especiales del CEER. Me puedo dar de baja cuando quiera.';
 
 let listas = false;
 export async function tablasNews(env) {
@@ -29,7 +29,8 @@ export async function tablasNews(env) {
   await tablasCorreo(env);
   await env.DB.batch([
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS news_suscriptores (email TEXT PRIMARY KEY, nombre TEXT NOT NULL DEFAULT '', frecuencia TEXT NOT NULL DEFAULT 'semanal', estado TEXT NOT NULL DEFAULT 'pendiente', creado INTEGER NOT NULL, confirmado INTEGER, baja INTEGER, pedido INTEGER, consentimiento TEXT, ip TEXT, origen TEXT)`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS news_envios (clave TEXT PRIMARY KEY, creado INTEGER NOT NULL, destinatarios INTEGER NOT NULL DEFAULT 0, detalle TEXT)`)
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS news_envios (clave TEXT PRIMARY KEY, creado INTEGER NOT NULL, destinatarios INTEGER NOT NULL DEFAULT 0, detalle TEXT)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS news_intentos (ip TEXT NOT NULL, cuando INTEGER NOT NULL)`)
   ]);
   listas = true;
 }
@@ -39,23 +40,23 @@ async function leerJSON(h, env, ruta) { const a = await h.leerRepo(env, ruta); i
 const indice = (h, env) => leerJSON(h, env, 'resumen/numeros/indice.json');
 const numero = (h, env, n) => leerJSON(h, env, `resumen/numeros/${n}.json`);
 const fechaL = (f) => `${+f.slice(8)} de ${MESES[+f.slice(5, 7) - 1]}`;
-const mesL = (m) => `${MESES[+m.slice(5, 7) - 1]} de ${m.slice(0, 4)}`;
 
 /* ---------------- piezas del mail ---------------- */
 /* sección del monitor del CEER con la serie completa de cada dato */
 const PANEL = [[/d[oó]lar|riesgo|reservas|TIR|bonos|brecha|cambi|liqui|CCL|MEP|merval/i, 'cambio'], [/inflaci|IPC|precio|canasta|IPCEER/i, 'precios'],
   [/salari|desocup|empleo|pobreza|dotaci|trabajo|ISCEER/i, 'trabajo'], [/EMAE|actividad|industri|construcci|miner|capacidad|IPI|ISAC/i, 'actividad'],
   [/comerci|export|import|ICA|turis/i, 'externo'], [/monetari|base monetaria|M2|tasa/i, 'monetaria']];
-const enMonitor = (t) => MONITOR + '#' + ((PANEL.find(([re]) => re.test(t)) || [0, 'resumen'])[1]);
+const PROPIO = /IPCEER|ISCEER/i; // las series de los índices propios no están en el monitor
+const enMonitor = (t) => PROPIO.test(t) ? null : MONITOR + '#' + ((PANEL.find(([re]) => re.test(t)) || [0, 'resumen'])[1]);
 const masCEER = () => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:24px;background:#fff;border:1px solid ${C.LINEA}"><tr><td style="padding:16px 18px;font-family:${SANS};font-size:14px;line-height:21px;color:${C.TINTA}">
-  <b style="font-family:${MONO}">Más del CEER</b><br>Tocá cualquier dato para ver la serie completa en el <a href="${MONITOR}" style="color:${C.AZUL}">monitor económico</a>, o armá tus propios gráficos en el <a href="${MONITOR}#generador" style="color:${C.AZUL}">generador de gráficos</a>.</td></tr></table>`;
+  <b style="font-family:${MONO}">Más del CEER</b><br>Tocá un dato para ver la serie completa en el <a href="${MONITOR}" style="color:${C.AZUL}">monitor económico</a>, o armá tus propios gráficos en el <a href="${MONITOR}#generador" style="color:${C.AZUL}">generador de gráficos</a>.</td></tr></table>`;
 function destacados(D) {
-  const celda = (d) => `<td width="50%" valign="top" style="padding:0 6px 12px"><a href="${enMonitor(d.r)}" style="text-decoration:none;color:inherit;display:block">
+  const celda = (d) => { const l = enMonitor(d.r); return `<td width="50%" valign="top" style="padding:0 6px 12px">${l ? `<a href="${l}" style="text-decoration:none;color:inherit;display:block">` : ''}
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff;border:1px solid ${C.LINEA};border-top:3px solid ${C.TINTA}"><tr><td style="padding:14px 16px 16px">
       <div style="font-family:${SANS};font-size:12px;line-height:16px;color:${C.GRIS};min-height:32px">${e(d.r)}</div>
       <div style="font-family:${MONO};font-weight:600;font-size:28px;line-height:34px;color:${d.am ? C.AMBAR7 : C.TINTA};margin-top:6px">${e(d.v)}</div>
       <div style="font-family:${MONO};font-size:12px;line-height:16px;color:${C.GRIS};margin-top:4px">${e(d.c || '')}</div>
-    </td></tr></table></a></td>`;
+    </td></tr></table>${l ? '</a>' : ''}</td>`; };
   let h = '';
   for (let i = 0; i < D.length; i += 2) h += `<tr>${celda(D[i])}${D[i + 1] ? celda(D[i + 1]) : '<td width="50%"></td>'}</tr>`;
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 -6px;width:calc(100% + 12px)">${h}</table>`;
@@ -65,56 +66,50 @@ const parrafo = (t) => `<p style="font-family:${SANS};font-size:15px;line-height
 function ultimos(U) {
   if (!U || !U.length) return '';
   return titulo2('Últimos datos') + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff;border:1px solid ${C.LINEA}">${U.map((u, i) => `<tr>
-    <td style="padding:10px 14px;${i ? `border-top:1px solid ${C.LINEA};` : ''}font-family:${SANS};font-size:14px;line-height:19px;color:${C.TINTA}"><a href="${enMonitor(u.n)}" style="color:${C.TINTA};text-decoration:none">${e(u.n)}</a><div style="font-size:12px;color:${C.GRIS}">${e(u.per)} · ${e(u.f)}</div></td>
+    <td style="padding:10px 14px;${i ? `border-top:1px solid ${C.LINEA};` : ''}font-family:${SANS};font-size:14px;line-height:19px;color:${C.TINTA}">${enMonitor(u.n) ? `<a href="${enMonitor(u.n)}" style="color:${C.TINTA};text-decoration:none">${e(u.n)}</a>` : e(u.n)}<div style="font-size:12px;color:${C.GRIS}">${e(u.per)} · ${e(u.f)}</div></td>
     <td align="right" style="padding:10px 14px;${i ? `border-top:1px solid ${C.LINEA};` : ''}font-family:${MONO};font-weight:600;font-size:16px;color:${C.TINTA};white-space:nowrap">${e(u.v)}<div style="font-weight:400;font-size:12px;color:${C.GRIS}">${e(u.cmp || '')}</div></td></tr>`).join('')}</table>`;
 }
 
 /* aviso del pie, con los enlaces del suscriptor (se completan por destinatario) */
-const AVISO = (frec) => `Te llega porque te suscribiste al resumen ${frec} del CEER. <a href="{{PREF}}" style="color:${C.GRIS}">Cambiar a ${frec === 'semanal' ? 'mensual' : 'semanal'}</a> · <a href="{{BAJA}}" style="color:${C.GRIS}">Darme de baja</a>.`;
+const AVISO = `Te llega porque te suscribiste al resumen del CEER. <a href="{{BAJA}}" style="color:${C.GRIS}">Darme de baja</a>.`;
+const grafico = (src, alt) => src ? `<img src="${src}" width="576" alt="${e(alt)}" style="display:block;width:100%;max-width:576px;height:auto;border:1px solid ${C.LINEA};margin:4px 0 14px">` : '';
 
-export function mailSemanal(N) {
+export function mailSemanal(N, grafIpceer) {
   const cuerpo = destacados(N.destacados || []) +
-    (N.ipceer && N.ipceer.texto ? titulo2('IPCEER alimentos GBA') + parrafo(N.ipceer.texto) : '') +
+    (N.ipceer && N.ipceer.texto ? titulo2('IPCEER alimentos GBA') + grafico(grafIpceer, 'IPCEER semanal: alimentos y bebidas en GBA') + parrafo(N.ipceer.texto) : '') +
     (N.isceer && N.isceer.texto ? titulo2('ISCEER, salarios registrados') + parrafo(N.isceer.texto) : '') +
     ultimos(N.ultimos) +
     `<div style="margin-top:20px">${boton(`${RESUMEN}#${N.n}`, 'Leer el resumen completo')}${N.pdf ? boton(`${RESUMEN}numeros/${N.n}.pdf`, 'Descargar el PDF', 'blanco') : ''}</div>` + masCEER();
   const asunto = `Resumen semanal #${N.n}: ${N.semana}`;
-  return { asunto, html: marco({ asunto, producto: 'Resumen semanal', volanta: `<span style="color:${C.CIAN3}">/</span> ${e(N.semana)}`, titulo: `Resumen semanal #${N.n}`, bajada: '', preheader: (N.destacados || []).map((d) => `${d.r}: ${d.v}`).join(' · '), cuerpo, aviso: AVISO('semanal') }),
+  return { asunto, html: marco({ asunto, producto: 'Resumen semanal', volanta: `<span style="color:${C.CIAN3}">/</span> ${e(N.semana)}`, titulo: `Resumen semanal #${N.n}`, bajada: '', preheader: (N.destacados || []).map((d) => `${d.r}: ${d.v}`).join(' · '), cuerpo, aviso: AVISO }),
     texto: `${N.titulo}, ${N.semana}\n\n${(N.destacados || []).map((d) => `${d.r}: ${d.v} (${d.c || ''})`).join('\n')}\n\nLeelo completo: ${RESUMEN}#${N.n}\n\nDarte de baja: {{BAJA}}` };
 }
 
-export function mailMensual(mes, nums) {
-  const ult = nums[0];
-  const lista = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff;border:1px solid ${C.LINEA}">${nums.map((N, i) => `<tr><td style="padding:12px 16px;${i ? `border-top:1px solid ${C.LINEA};` : ''}">
-    <a href="${RESUMEN}#${N.n}" style="font-family:${MONO};font-weight:700;font-size:16px;color:${C.AZUL};text-decoration:none">Resumen semanal #${N.n}</a>
-    <div style="font-family:${SANS};font-size:13px;line-height:19px;color:${C.GRIS}">${e(N.semana)}${N.titular ? ` · ${e(N.titular)}` : ''}</div></td></tr>`).join('')}</table>`;
-  const cuerpo = titulo2(`Cómo cerró la última semana`) + destacados(ult.destacados || []) +
-    (ult.ipceer && ult.ipceer.texto ? titulo2('IPCEER alimentos GBA') + parrafo(ult.ipceer.texto) : '') +
-    titulo2(`Los números de ${MESES[+mes.slice(5, 7) - 1]}`) + lista +
-    `<div style="margin-top:20px">${boton(`${RESUMEN}#${ult.n}`, 'Leer el último resumen')}</div>` + masCEER();
-  const asunto = `Resumen del CEER: ${mesL(mes)}`;
-  return { asunto, html: marco({ asunto, producto: 'Resumen mensual', volanta: `<span style="color:${C.CIAN3}">/</span> ${nums.length} ${nums.length === 1 ? 'número' : 'números'} del resumen semanal`, titulo: `Resumen de ${mesL(mes)}`, bajada: '', cuerpo, aviso: AVISO('mensual') }),
-    texto: `Resumen del CEER, ${mesL(mes)}\n\n${nums.map((N) => `#${N.n} ${N.semana}: ${RESUMEN}#${N.n}`).join('\n')}\n\nDarte de baja: {{BAJA}}` };
+/* especial: armado a mano en /suscriptores */
+export function mailEspecial({ asunto, volanta, titulo, bajada, texto, imagen, boton: b, enlace }) {
+  const cuerpo = (imagen ? grafico(imagen, titulo) : '') + String(texto || '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).map(parrafo).join('') +
+    (b && enlace ? `<div style="margin-top:12px">${boton(e(enlace), e(b))}</div>` : '') + masCEER();
+  return { asunto, html: marco({ asunto, producto: 'Resumen del CEER', volanta: volanta ? `<span style="color:${C.CIAN3}">/</span> ${e(volanta)}` : '', titulo, bajada, cuerpo, aviso: AVISO }),
+    texto: `${titulo}\n\n${texto || ''}${enlace ? `\n\n${enlace}` : ''}\n\nDarte de baja: {{BAJA}}` };
 }
 
-function mailConfirmacion(enlace, frec) {
+function mailConfirmacion(enlace) {
   const asunto = 'Confirmá tu suscripción al resumen del CEER';
-  const cuerpo = parrafo(`Para empezar a recibir el resumen ${frec} del CEER, confirmá que este mail es tuyo.`) +
+  const cuerpo = parrafo('Para empezar a recibir el resumen semanal y los envíos especiales del CEER, confirmá que este mail es tuyo.') +
     `<div style="margin:8px 0 12px">${boton(enlace, 'Confirmar la suscripción')}</div>` +
     `<p style="font-family:${SANS};font-size:13px;line-height:19px;color:${C.GRIS};margin:0">Si no te anotaste vos, ignorá este mail: sin confirmar no te llega nada.</p>`;
-  return { asunto, html: marco({ asunto, producto: 'Resumen semanal', titulo: 'Confirmá tu suscripción', bajada: '', cuerpo, aviso: 'Centro de Estudios Económicos Renovación.' }), texto: `Confirmá tu suscripción al resumen ${frec} del CEER: ${enlace}` };
+  return { asunto, html: marco({ asunto, producto: 'Resumen semanal', titulo: 'Confirmá tu suscripción', bajada: '', cuerpo, aviso: 'Centro de Estudios Económicos Renovación.' }), texto: `Confirmá tu suscripción al resumen del CEER: ${enlace}` };
 }
 
 /* enlaces firmados de cada suscriptor */
 const enlaces = async (env, email) => ({
   BAJA: `${ORIGEN}/newsletter/baja?e=${encodeURIComponent(email)}&s=${await firmar(env, 'nbaja|' + email)}`,
-  PREF: `${ORIGEN}/newsletter/preferencias?e=${encodeURIComponent(email)}&s=${await firmar(env, 'npref|' + email)}`,
   CONF: `${ORIGEN}/newsletter/confirmar?e=${encodeURIComponent(email)}&s=${await firmar(env, 'nalta|' + email)}`
 });
-const completar = (t, L) => t.replace(/\{\{(BAJA|PREF)\}\}/g, (_, k) => L[k]);
+const completar = (t, L) => t.replace(/\{\{(BAJA)\}\}/g, (_, k) => L[k]);
 
-async function encolarNewsletter(env, m, frecuencia, ref) {
-  const { results } = await env.DB.prepare("SELECT email FROM news_suscriptores WHERE estado = 'activo' AND frecuencia = ? ORDER BY confirmado").bind(frecuencia).all();
+async function encolarNewsletter(env, m, ref) {
+  const { results } = await env.DB.prepare("SELECT email FROM news_suscriptores WHERE estado = 'activo' ORDER BY confirmado").all();
   const M = [];
   for (const r of results) { const L = await enlaces(env, r.email); M.push({ para: r.email, asunto: m.asunto, html: completar(m.html, L), texto: completar(m.texto, L), tipo: 'newsletter', ref }); }
   await encolar(env, M);
@@ -132,25 +127,17 @@ export async function correrNewsletter(env, h) {
   const ult = I[0], N = await numero(h, env, ult.n), pub = N.publicado || ult.hasta;
   const hoy = isoD(ba), dias = (Date.parse(hoy) - Date.parse(pub)) / 864e5;
   if (dias > 3) return;
-  /* semanal */
   const cs = `semanal|${N.n}`;
   if (!(await env.DB.prepare('SELECT 1 FROM news_envios WHERE clave = ?').bind(cs).first())) {
     await env.DB.prepare('INSERT INTO news_envios (clave, creado) VALUES (?, ?)').bind(cs, Date.now()).run();
-    const n = await encolarNewsletter(env, mailSemanal(N), 'semanal', cs);
+    const n = await encolarNewsletter(env, mailSemanal(N, await graficoIpceer(N.n)), cs);
     await env.DB.prepare('UPDATE news_envios SET destinatarios = ? WHERE clave = ?').bind(n, cs).run();
   }
-  /* mensual: con el primer número del mes, los del mes anterior */
-  const mesAnt = isoD(new Date(Date.UTC(+pub.slice(0, 4), +pub.slice(5, 7) - 2, 1))).slice(0, 7);
-  const cm = `mensual|${mesAnt}`;
-  if (!(await env.DB.prepare('SELECT 1 FROM news_envios WHERE clave = ?').bind(cm).first())) {
-    const delMes = [];
-    for (const x of I) { if (delMes.length > 6) break; const X = x.n === N.n ? N : await numero(h, env, x.n); if ((X.publicado || x.hasta).slice(0, 7) === mesAnt) delMes.push({ ...X, titular: x.titular }); }
-    await env.DB.prepare('INSERT INTO news_envios (clave, creado, detalle) VALUES (?, ?, ?)').bind(cm, Date.now(), delMes.map((x) => '#' + x.n).join(' ')).run();
-    if (delMes.length) {
-      const n = await encolarNewsletter(env, mailMensual(mesAnt, delMes), 'mensual', cm);
-      await env.DB.prepare('UPDATE news_envios SET destinatarios = ? WHERE clave = ?').bind(n, cm).run();
-    }
-  }
+}
+/* gráfico del IPCEER del número (lo genera la acción del resumen); si no está, el mail sale sin gráfico */
+async function graficoIpceer(n) {
+  const url = `${RESUMEN}numeros/${n}-ipceer.png`;
+  try { const r = await fetch(url, { method: 'HEAD' }); return r.ok ? url : null; } catch { return null; }
 }
 
 /* ---------------- páginas públicas ---------------- */
@@ -177,40 +164,68 @@ async function ipHash(request) { const ip = request.headers.get('cf-connecting-i
 export function rutasNewsletter(h) {
   const { exigir, pagina, esc, ok, error } = h;
   const cors = (request) => { const o = request.headers.get('origin'); return ORIGENES_ALTA.includes(o) ? { 'access-control-allow-origin': o, vary: 'origin' } : {}; };
-  const json = (request, obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...cors(request) } });
-
-  /* alta desde el formulario de la página del resumen (otro origen: CORS) */
-  async function alta(request, env) {
-    if (request.method === 'OPTIONS') return new Response(null, { headers: { ...cors(request), 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
-    if (request.method !== 'POST') return json(request, { ok: false, error: 'Usá el formulario.' }, 405);
+  const json = (request, obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...cors(request) } });
+  const preflight = (request) => new Response(null, { headers: { ...cors(request), 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
+  /* pedidos que llegan desde la página del resumen: controla el origen y la cantidad por IP */
+  async function publico(request, env, maxHora) {
+    if (request.method === 'OPTIONS') return { r: preflight(request) };
+    if (request.method !== 'POST') return { r: json(request, { ok: false, error: 'Usá el formulario.' }, 405) };
     const o = request.headers.get('origin');
-    if (o && !ORIGENES_ALTA.includes(o) && o !== ORIGEN) return json(request, { ok: false, error: 'Origen no permitido.' }, 403);
+    if (o && !ORIGENES_ALTA.includes(o) && o !== ORIGEN) return { r: json(request, { ok: false, error: 'Origen no permitido.' }, 403) };
     await tablasNews(env);
-    const f = await request.formData();
-    if (String(f.get('web') || '')) return json(request, { ok: true }); // trampa para robots
-    const email = String(f.get('email') || '').trim().toLowerCase(), nombre = String(f.get('nombre') || '').trim().slice(0, 80);
-    const frecuencia = f.get('frecuencia') === 'mensual' ? 'mensual' : 'semanal';
-    if (!validoMail(email)) return json(request, { ok: false, error: 'Revisá el mail.' }, 400);
-    if (f.get('acepto') !== 'si') return json(request, { ok: false, error: 'Tenés que aceptar recibir el resumen.' }, 400);
     const ip = await ipHash(request), ahora = Date.now();
-    const porIp = await env.DB.prepare('SELECT COUNT(*) AS n FROM news_suscriptores WHERE ip = ? AND pedido > ?').bind(ip, ahora - 3600e3).first();
-    if (porIp.n >= 5) return json(request, { ok: false, error: 'Demasiados pedidos seguidos. Probá en un rato.' }, 429);
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM news_intentos WHERE ip = ? AND cuando > ?').bind(ip, ahora - 3600e3).first();
+    if (n.n >= maxHora) return { r: json(request, { ok: false, error: 'Demasiados pedidos seguidos. Probá en un rato.' }, 429) };
+    await env.DB.prepare('INSERT INTO news_intentos (ip, cuando) VALUES (?, ?)').bind(ip, ahora).run();
+    if (Math.random() < 0.05) await env.DB.prepare('DELETE FROM news_intentos WHERE cuando < ?').bind(ahora - 86400e3).run();
+    const f = await request.formData();
+    return { f, ip, o, email: String(f.get('email') || '').trim().toLowerCase() };
+  }
+
+  /* entrada a la página del resumen: dice si el mail ya está suscripto y con qué nombre (para el saludo) */
+  async function entrar(request, env) {
+    const p = await publico(request, env, 30);
+    if (p.r) return p.r;
+    if (!validoMail(p.email)) return json(request, { ok: false, error: 'Revisá el mail.' }, 400);
+    const sus = await env.DB.prepare('SELECT nombre, estado FROM news_suscriptores WHERE email = ?').bind(p.email).first();
+    if (!sus || sus.estado === 'baja') return json(request, { ok: true, nuevo: true, deBaja: !!sus });
+    return json(request, { ok: true, nombre: sus.nombre.split(' ')[0], pendiente: sus.estado === 'pendiente' });
+  }
+
+  /* alta desde la página del resumen */
+  async function alta(request, env) {
+    const p = await publico(request, env, 10);
+    if (p.r) return p.r;
+    const { f, ip, o, email } = p;
+    if (String(f.get('web') || '')) return json(request, { ok: true }); // trampa para robots
+    const nombre = String(f.get('nombre') || '').trim().slice(0, 80);
+    if (!validoMail(email)) return json(request, { ok: false, error: 'Revisá el mail.' }, 400);
+    if (!nombre) return json(request, { ok: false, error: 'Contanos tu nombre.' }, 400);
+    if (f.get('acepto') !== 'si') return json(request, { ok: false, error: 'Tenés que aceptar recibir el resumen.' }, 400);
+    const ahora = Date.now();
     const ya = await env.DB.prepare('SELECT * FROM news_suscriptores WHERE email = ?').bind(email).first();
-    if (ya && ya.estado === 'activo') {
-      if (ya.frecuencia !== frecuencia) await env.DB.prepare('UPDATE news_suscriptores SET frecuencia = ? WHERE email = ?').bind(frecuencia, email).run();
-      return json(request, { ok: true, mensaje: `Ya estabas suscripto. Te llega el resumen ${frecuencia}.` });
-    }
-    if (ya && ya.pedido && ahora - ya.pedido < 10 * 60e3) return json(request, { ok: true, mensaje: 'Ya te mandamos el mail para confirmar: revisá tu bandeja (y el correo no deseado).' });
+    if (ya && ya.estado === 'activo') return json(request, { ok: true, nombre: ya.nombre.split(' ')[0], mensaje: 'Ya estabas suscripto.' });
+    if (ya && ya.estado === 'pendiente' && ya.pedido && ahora - ya.pedido < 10 * 60e3) return json(request, { ok: true, nombre: nombre.split(' ')[0], pendiente: true, mensaje: 'Ya te mandamos el mail para confirmar.' });
     const hoy0 = Date.parse(isoD(ahoraBA()) + 'T03:00:00Z');
     const conf = await env.DB.prepare("SELECT COUNT(*) AS n FROM mail_cola WHERE tipo = 'confirmacion' AND creado >= ?").bind(hoy0).first();
     if (conf.n >= MAX_CONFIRMACIONES_DIA) return json(request, { ok: false, error: 'Hoy recibimos muchas suscripciones. Probá mañana.' }, 429);
-    await env.DB.prepare(`INSERT INTO news_suscriptores (email, nombre, frecuencia, estado, creado, pedido, consentimiento, ip, origen) VALUES (?, ?, ?, 'pendiente', ?, ?, ?, ?, ?)
-      ON CONFLICT(email) DO UPDATE SET nombre = excluded.nombre, frecuencia = excluded.frecuencia, estado = 'pendiente', pedido = excluded.pedido, consentimiento = excluded.consentimiento, ip = excluded.ip, origen = excluded.origen, baja = NULL`)
-      .bind(email, nombre, frecuencia, ahora, ahora, CONSENTIMIENTO, ip, o || '').run();
-    const L = await enlaces(env, email), m = mailConfirmacion(L.CONF, frecuencia);
+    await env.DB.prepare(`INSERT INTO news_suscriptores (email, nombre, estado, creado, pedido, consentimiento, ip, origen) VALUES (?, ?, 'pendiente', ?, ?, ?, ?, ?)
+      ON CONFLICT(email) DO UPDATE SET nombre = excluded.nombre, estado = 'pendiente', pedido = excluded.pedido, consentimiento = excluded.consentimiento, ip = excluded.ip, origen = excluded.origen, baja = NULL`)
+      .bind(email, nombre, ahora, ahora, CONSENTIMIENTO, ip, o || '').run();
+    const L = await enlaces(env, email), m = mailConfirmacion(L.CONF);
     await encolar(env, [{ para: email, asunto: m.asunto, html: m.html, texto: m.texto, tipo: 'confirmacion', ref: 'alta' }]);
     try { await drenar(env, 2); } catch {}
-    return json(request, { ok: true, mensaje: 'Listo. Te mandamos un mail para confirmar la suscripción: revisá tu bandeja (y el correo no deseado).' });
+    return json(request, { ok: true, nombre: nombre.split(' ')[0], pendiente: true, mensaje: 'Te mandamos un mail para confirmar la suscripción.' });
+  }
+
+  /* baja desde la página del resumen */
+  async function salir(request, env) {
+    const p = await publico(request, env, 10);
+    if (p.r) return p.r;
+    if (!validoMail(p.email)) return json(request, { ok: false, error: 'Revisá el mail.' }, 400);
+    await env.DB.prepare("UPDATE news_suscriptores SET estado = 'baja', baja = ? WHERE email = ?").bind(Date.now(), p.email).run();
+    await env.DB.prepare("DELETE FROM mail_cola WHERE para = ? AND estado = 'pendiente' AND tipo = 'newsletter'").bind(p.email).run();
+    return json(request, { ok: true });
   }
 
   async function datos(request, env, url, prefijo) {
@@ -228,9 +243,9 @@ export function rutasNewsletter(h) {
     if (!d.valido) return invalido();
     if (request.method === 'POST' || d.sus.estado === 'activo') {
       if (d.sus.estado !== 'activo') await env.DB.prepare("UPDATE news_suscriptores SET estado = 'activo', confirmado = ?, baja = NULL WHERE email = ?").bind(Date.now(), d.em).run();
-      return paginaPublica('Suscripción confirmada', `<h1>Listo, ya estás suscripto</h1><p>Te va a llegar el resumen ${e(d.sus.frecuencia)} del CEER a <b>${e(d.em)}</b>${d.sus.frecuencia === 'semanal' ? ', los viernes' : ', con el primer número de cada mes'}.</p><a class="btn" href="${RESUMEN}">Ver el último número</a>`);
+      return paginaPublica('Suscripción confirmada', `<h1>Listo, ya estás suscripto</h1><p>Te va a llegar el resumen semanal del CEER los viernes, y los envíos especiales, a <b>${e(d.em)}</b>.</p><a class="btn" href="${RESUMEN}">Ver el último número</a>`);
     }
-    return paginaPublica('Confirmar suscripción', `<h1>Confirmá tu suscripción</h1><p>Vas a recibir el resumen ${e(d.sus.frecuencia)} del CEER en <b>${e(d.em)}</b>.</p>${form('/newsletter/confirmar', { e: d.em, s: d.s }, '<button type="submit">Confirmar</button>')}<p class="gris">${e(CONSENTIMIENTO)}</p>`);
+    return paginaPublica('Confirmar suscripción', `<h1>Confirmá tu suscripción</h1><p>Vas a recibir el resumen semanal y los envíos especiales del CEER en <b>${e(d.em)}</b>.</p>${form('/newsletter/confirmar', { e: d.em, s: d.s }, '<button type="submit">Confirmar</button>')}<p class="gris">${e(CONSENTIMIENTO)}</p>`);
   }
 
   async function baja(request, env, url) {
@@ -239,22 +254,15 @@ export function rutasNewsletter(h) {
     if (request.method === 'POST') {
       await env.DB.prepare("UPDATE news_suscriptores SET estado = 'baja', baja = ? WHERE email = ?").bind(Date.now(), d.em).run();
       await env.DB.prepare("DELETE FROM mail_cola WHERE para = ? AND estado = 'pendiente' AND tipo = 'newsletter'").bind(d.em).run();
-      return paginaPublica('Baja', `<h1>Listo, te diste de baja</h1><p><b>${e(d.em)}</b> ya no recibe el resumen del CEER. Si fue sin querer, te podés volver a suscribir desde <a href="${RESUMEN}">la página del resumen</a>.</p>`);
+      return paginaPublica('Baja', `<h1>Listo, te diste de baja</h1><p><b>${e(d.em)}</b> ya no recibe el resumen del CEER. Si fue sin querer, te podés volver a suscribir entrando a <a href="${RESUMEN}">la página del resumen</a>.</p>`);
     }
-    return paginaPublica('Baja', `<h1>Dejar de recibir el resumen</h1><p>${e(d.em)}</p>${d.sus.frecuencia === 'semanal' ? `<p>Si te llegan muchos mails, podés pasarte al resumen mensual: uno solo por mes.</p>${form('/newsletter/preferencias', { e: d.em, s: await firmar(env, 'npref|' + d.em), frecuencia: 'mensual' }, '<button type="submit" class="b">Pasarme al mensual</button>')}` : ''}${form('/newsletter/baja', { e: d.em, s: d.s }, '<button type="submit">Darme de baja</button>')}`);
+    return paginaPublica('Baja', `<h1>Dejar de recibir el resumen</h1><p>${e(d.em)}</p>${form('/newsletter/baja', { e: d.em, s: d.s }, '<button type="submit">Darme de baja</button>')}`);
   }
-
+  /* enlaces viejos de "cambiar la frecuencia": ya hay una sola suscripción */
   async function preferencias(request, env, url) {
     const d = await datos(request, env, url, 'npref');
     if (!d.valido) return invalido();
-    if (request.method === 'POST') {
-      const fr = d.src.frecuencia === 'mensual' ? 'mensual' : 'semanal';
-      await env.DB.prepare("UPDATE news_suscriptores SET frecuencia = ?, estado = 'activo', baja = NULL, confirmado = COALESCE(confirmado, ?) WHERE email = ?").bind(fr, Date.now(), d.em).run();
-      return paginaPublica('Frecuencia', `<h1>Listo</h1><p>Desde ahora te llega el resumen ${fr} a <b>${e(d.em)}</b>${fr === 'semanal' ? ', los viernes' : ', con el primer número de cada mes'}.</p>`);
-    }
-    const otra = d.sus.frecuencia === 'semanal' ? 'mensual' : 'semanal';
-    return paginaPublica('Frecuencia', `<h1>¿Cada cuánto querés recibirlo?</h1><p>Hoy te llega el resumen <b>${e(d.sus.frecuencia)}</b>${d.sus.estado !== 'activo' ? ' (estás dado de baja)' : ''}.</p>
-      ${form('/newsletter/preferencias', { e: d.em, s: d.s, frecuencia: otra }, `<button type="submit">Pasarme al ${otra}</button>`)}${d.sus.estado !== 'activo' ? form('/newsletter/preferencias', { e: d.em, s: d.s, frecuencia: d.sus.frecuencia }, `<button type="submit" class="b">Volver a recibir el ${e(d.sus.frecuencia)}</button>`) : ''}`);
+    return paginaPublica('Suscripción', `<h1>Hay una sola suscripción</h1><p>Te llega el resumen semanal y los envíos especiales del CEER. Si no querés recibirlos más, podés darte de baja.</p>${form('/newsletter/baja', { e: d.em, s: await firmar(env, 'nbaja|' + d.em) }, '<button type="submit" class="b">Darme de baja</button>')}`);
   }
 
   /* administración (panel, solo admin) */
@@ -262,52 +270,71 @@ export function rutasNewsletter(h) {
     const { u, respuesta } = await exigir(request, env, { admin: true });
     if (respuesta) return respuesta;
     await tablasNews(env);
-    let msj = '';
+    let msj = '', vista = '';
+    const especial = (f) => ({ asunto: String(f.get('asunto') || '').trim().slice(0, 200), volanta: String(f.get('volanta') || '').trim().slice(0, 120), titulo: String(f.get('titulo') || '').trim().slice(0, 140),
+      bajada: String(f.get('bajada') || '').trim().slice(0, 400), texto: String(f.get('texto') || '').slice(0, 8000), imagen: /^https:\/\/\S+\.png$/i.test(String(f.get('imagen') || '').trim()) ? String(f.get('imagen')).trim() : '',
+      boton: String(f.get('boton') || '').trim().slice(0, 60), enlace: /^https:\/\//.test(String(f.get('enlace') || '').trim()) ? String(f.get('enlace')).trim() : '' });
+    let borrador = {};
     if (request.method === 'POST') {
       const f = await request.formData(), acc = f.get('accion');
       try {
         if (acc === 'quitar') { await env.DB.prepare('DELETE FROM news_suscriptores WHERE email = ?').bind(String(f.get('email'))).run(); msj = ok('Quitado.'); }
         else if (acc === 'prueba') {
           const I = await indice(h, env), para = String(f.get('para') || 'tadeobessega@gmail.com').trim().toLowerCase();
-          const frec = f.get('frecuencia') === 'mensual' ? 'mensual' : 'semanal';
-          let m;
-          if (frec === 'semanal') m = mailSemanal(await numero(h, env, I[0].n));
-          else { const N = []; for (const x of I.slice(0, 5)) N.push({ ...(await numero(h, env, x.n)), titular: x.titular }); const mes = (N[0].publicado || N[0].hasta).slice(0, 7); m = mailMensual(mes, N.filter((x) => (x.publicado || x.hasta).slice(0, 7) === mes)); }
-          const L = await enlaces(env, para);
-          const { enviarYa } = await import('./correo.js');
-          await enviarYa(env, { para, asunto: '[Prueba] ' + m.asunto, html: completar(m.html, L), texto: completar(m.texto, L) });
-          msj = ok(`Prueba del ${frec} enviada a ${para}.`);
+          const N = await numero(h, env, I[0].n), m = mailSemanal(N, await graficoIpceer(N.n)), L = await enlaces(env, para);
+          await enviarYa(env, { para, asunto: '[Prueba] ' + m.asunto, html: completar(m.html, L), texto: completar(m.texto, L) }, 'newsletter');
+          msj = ok(`Prueba del semanal #${N.n} enviada a ${para}.`);
         } else if (acc === 'reenviar') {
           const I = await indice(h, env), N = await numero(h, env, I[0].n), clave = `semanal|${N.n}|manual|${Date.now()}`;
-          const n = await encolarNewsletter(env, mailSemanal(N), 'semanal', clave);
+          const n = await encolarNewsletter(env, mailSemanal(N, await graficoIpceer(N.n)), clave);
           await env.DB.prepare('INSERT INTO news_envios (clave, creado, destinatarios) VALUES (?, ?, ?)').bind(clave, Date.now(), n).run();
-          msj = ok(`El #${N.n} quedó en la cola para ${n} suscriptores semanales.`);
+          msj = ok(`El #${N.n} quedó en la cola para ${n} suscriptores.`);
+        } else if (['esp-vista', 'esp-prueba', 'esp-enviar'].includes(acc)) {
+          borrador = especial(f);
+          if (!borrador.asunto || !borrador.titulo) msj = error('Faltan el asunto o el título.');
+          else {
+            const m = mailEspecial(borrador);
+            if (acc === 'esp-vista') vista = m.html.replace(/\{\{BAJA\}\}/g, '#');
+            else if (acc === 'esp-prueba') { const para = String(f.get('para') || 'tadeobessega@gmail.com').trim().toLowerCase(), L = await enlaces(env, para); await enviarYa(env, { para, asunto: '[Prueba] ' + m.asunto, html: completar(m.html, L), texto: completar(m.texto, L) }, 'newsletter'); msj = ok(`Prueba enviada a ${para}.`); }
+            else if (f.get('confirmo') !== 'si') msj = error('Marcá la casilla para confirmar el envío a todos.');
+            else { const clave = `especial|${Date.now()}`; const n = await encolarNewsletter(env, m, clave); await env.DB.prepare('INSERT INTO news_envios (clave, creado, destinatarios, detalle) VALUES (?, ?, ?, ?)').bind(clave, Date.now(), n, borrador.asunto).run(); msj = ok(`El especial quedó en la cola para ${n} suscriptores.`); borrador = {}; }
+          }
         }
       } catch (err) { msj = error(err.message); }
     }
-    const { results: S } = await env.DB.prepare('SELECT * FROM news_suscriptores ORDER BY creado DESC LIMIT 500').all();
-    const { results: E } = await env.DB.prepare('SELECT * FROM news_envios ORDER BY creado DESC LIMIT 12').all();
-    const cnt = (est, fr) => S.filter((x) => x.estado === est && (!fr || x.frecuencia === fr)).length;
+    const { results: S } = await env.DB.prepare('SELECT * FROM news_suscriptores ORDER BY creado DESC LIMIT 1000').all();
+    const { results: E } = await env.DB.prepare('SELECT * FROM news_envios ORDER BY creado DESC LIMIT 15').all();
+    const cnt = (est) => S.filter((x) => x.estado === est).length;
     const cupo = await hayCupo(env, 'newsletter');
     const fecha = (ms) => ms ? new Date(ms - 3 * 3600e3).toISOString().slice(0, 10) : '';
+    const v = (k) => esc(borrador[k] || '');
     const cuerpo = `<h1>Suscriptores del resumen</h1>
-    <p class="bajada">Newsletter del resumen semanal del CEER. La gente se anota desde la página del resumen y confirma por mail.</p>${msj}
-    <section><h2>Resumen</h2><div class="tabla"><table><tr><th>Estado</th><th class="num">Semanal</th><th class="num">Mensual</th></tr>
-      <tr><td>Activos</td><td class="num">${cnt('activo', 'semanal')}</td><td class="num">${cnt('activo', 'mensual')}</td></tr>
-      <tr><td>Sin confirmar</td><td class="num">${cnt('pendiente', 'semanal')}</td><td class="num">${cnt('pendiente', 'mensual')}</td></tr>
-      <tr><td>De baja</td><td class="num">${cnt('baja', 'semanal')}</td><td class="num">${cnt('baja', 'mensual')}</td></tr></table></div>
-      <p class="texto" style="margin-top:12px">Cupo de hoy para el newsletter en las salidas de Gmail: <span class="mono">${Math.max(0, cupo)}</span> mails. Con más suscriptores semanales que cupo, el resto sale al día siguiente; para ampliar, sumá otra cuenta de Gmail en <a href="/mailing">Mails</a>.</p></section>
-    <section><h2>Probar</h2><div class="caja"><form method="post" action="/suscriptores" class="form fila"><input type="hidden" name="accion" value="prueba">
-      <label>Mail<select name="frecuencia"><option value="semanal">Semanal (último número)</option><option value="mensual">Mensual (último mes)</option></select></label>
-      <label>Enviar a<input name="para" type="email" value="tadeobessega@gmail.com"></label><div class="botones"><button class="boton" type="submit">Enviar prueba</button></div></form>
-      <form method="post" action="/suscriptores" style="margin-top:12px"><input type="hidden" name="accion" value="reenviar"><button class="boton chico gris" type="submit">Mandar ahora el último número a los semanales</button></form></div></section>
+    <p class="bajada">Una sola suscripción: el resumen semanal (sale solo cuando se publica el número) y los envíos especiales que se arman acá. La gente se anota al entrar a la página del resumen y confirma por mail.</p>${msj}
+    <section><h2>Resumen</h2><div class="tabla"><table><tr><th>Activos</th><th>Sin confirmar</th><th>De baja</th><th>Cupo de hoy</th></tr>
+      <tr><td class="num">${cnt('activo')}</td><td class="num">${cnt('pendiente')}</td><td class="num">${cnt('baja')}</td><td class="num">${Math.max(0, cupo)}</td></tr></table></div>
+      <p class="texto" style="margin-top:12px">El newsletter sale desde el Gmail del CEER (unos 95 mails por día). Con más suscriptores que cupo, el resto sale al día siguiente; para ampliar, sumá otra cuenta de Gmail con uso "newsletter" en <a href="/mailing">Mails</a>.</p></section>
+    <section><h2>Resumen semanal</h2><div class="caja"><form method="post" action="/suscriptores" class="form fila"><input type="hidden" name="accion" value="prueba">
+      <label>Enviar el último número de prueba a<input name="para" type="email" value="tadeobessega@gmail.com"></label><div class="botones"><button class="boton" type="submit">Enviar prueba</button></div></form>
+      <form method="post" action="/suscriptores" style="margin-top:12px"><input type="hidden" name="accion" value="reenviar"><button class="boton chico gris" type="submit">Mandar ahora el último número a todos</button></form></div></section>
+    <section><h2>Envío especial</h2><div class="caja"><form method="post" action="/suscriptores" class="form">
+      <label>Asunto<input name="asunto" value="${v('asunto')}" required></label>
+      <label>Volanta <span class="ayuda">(opcional: fuente, fecha o tipo de envío)</span><input name="volanta" value="${v('volanta')}"></label>
+      <label>Título<input name="titulo" value="${v('titulo')}" required></label>
+      <label>Bajada <span class="ayuda">(opcional)</span><input name="bajada" value="${v('bajada')}"></label>
+      <label>Texto <span class="ayuda">(párrafos separados por una línea en blanco)</span><textarea name="texto" rows="8">${v('texto')}</textarea></label>
+      <label>Imagen <span class="ayuda">(opcional: dirección https de un PNG, por ejemplo un gráfico)</span><input name="imagen" value="${v('imagen')}"></label>
+      <div class="fila"><label>Texto del botón<input name="boton" value="${v('boton')}" placeholder="Leer el informe"></label><label>Enlace del botón<input name="enlace" value="${v('enlace')}" placeholder="https://"></label></div>
+      <label>Prueba a<input name="para" type="email" value="tadeobessega@gmail.com"></label>
+      <label class="check"><input type="checkbox" name="confirmo" value="si"> Confirmo el envío a todos los suscriptores activos</label>
+      <div class="botones"><button class="boton gris" type="submit" name="accion" value="esp-vista">Vista previa</button><button class="boton gris" type="submit" name="accion" value="esp-prueba">Enviar prueba</button><button class="boton" type="submit" name="accion" value="esp-enviar">Enviar a todos</button></div></form>
+      ${vista ? `<iframe title="Vista previa" style="width:100%;height:900px;border:1px solid var(--n200);margin-top:16px;background:#fff" srcdoc="${esc(vista)}"></iframe>` : ''}</div></section>
     <section><h2>Envíos</h2><div class="tabla"><table><tr><th>Envío</th><th>Fecha</th><th class="num">Destinatarios</th></tr>
       ${E.map((x) => `<tr><td>${esc(x.clave.split('|').slice(0, 2).join(' '))}${x.detalle ? ` <span class="ayuda">${esc(x.detalle)}</span>` : ''}</td><td class="mono">${fecha(x.creado)}</td><td class="num">${x.destinatarios}</td></tr>`).join('') || '<tr><td colspan="3">Todavía no salió ninguno.</td></tr>'}</table></div></section>
-    <section><h2>Lista</h2><div class="tabla"><table><tr><th>Mail</th><th>Nombre</th><th>Frecuencia</th><th>Estado</th><th>Alta</th><th></th></tr>
-      ${S.map((x) => `<tr${x.estado === 'activo' ? '' : ' class="inactiva"'}><td class="mono">${esc(x.email)}</td><td>${esc(x.nombre)}</td><td>${esc(x.frecuencia)}</td><td>${esc({ activo: 'Activo', pendiente: 'Sin confirmar', baja: 'De baja' }[x.estado])}</td><td class="mono">${fecha(x.confirmado || x.creado)}</td>
-        <td><form method="post" action="/suscriptores"><input type="hidden" name="accion" value="quitar"><input type="hidden" name="email" value="${esc(x.email)}"><button class="link" type="submit">Borrar</button></form></td></tr>`).join('') || '<tr><td colspan="6">Todavía no hay suscriptores.</td></tr>'}</table></div></section>`;
+    <section><h2>Lista</h2><div class="tabla"><table><tr><th>Mail</th><th>Nombre</th><th>Estado</th><th>Alta</th><th></th></tr>
+      ${S.map((x) => `<tr${x.estado === 'activo' ? '' : ' class="inactiva"'}><td class="mono">${esc(x.email)}</td><td>${esc(x.nombre)}</td><td>${esc({ activo: 'Activo', pendiente: 'Sin confirmar', baja: 'De baja' }[x.estado])}</td><td class="mono">${fecha(x.confirmado || x.creado)}</td>
+        <td><form method="post" action="/suscriptores"><input type="hidden" name="accion" value="quitar"><input type="hidden" name="email" value="${esc(x.email)}"><button class="link" type="submit">Borrar</button></form></td></tr>`).join('') || '<tr><td colspan="5">Todavía no hay suscriptores.</td></tr>'}</table></div></section>`;
     return pagina({ titulo: 'Suscriptores', u, activa: '/mailing', cuerpo });
   }
 
-  return { '/newsletter/alta': alta, '/newsletter/confirmar': confirmar, '/newsletter/baja': baja, '/newsletter/preferencias': preferencias, '/suscriptores': suscriptores };
+  return { '/newsletter/entrar': entrar, '/newsletter/alta': alta, '/newsletter/salir': salir, '/newsletter/confirmar': confirmar, '/newsletter/baja': baja, '/newsletter/preferencias': preferencias, '/suscriptores': suscriptores };
 }

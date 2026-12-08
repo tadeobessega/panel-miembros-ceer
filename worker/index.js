@@ -121,7 +121,7 @@ export default {
         return new Response(r.body, { status: r.status, headers: hd });
       }
       /* el alta del newsletter llega desde la página del resumen (otro origen): la ruta controla el origen */
-      if (request.method === 'POST' && url.pathname !== '/newsletter/alta' && !mismoOrigen(request, url)) return texto('Origen no permitido', 403);
+      if (request.method === 'POST' && !['/newsletter/alta', '/newsletter/entrar', '/newsletter/salir'].includes(url.pathname) && !mismoOrigen(request, url)) return texto('Origen no permitido', 403);
       const pag = PAGINAS.find((x) => url.pathname === x || url.pathname.startsWith(x + '/'));
       if (pag) return await paginaInterna(request, env, url, pag);
       const r = RUTAS[url.pathname];
@@ -698,6 +698,9 @@ h3.sub{margin:32px 0 12px;font-family:var(--mono);font-weight:700;font-size:18px
 .form .ayuda{font-weight:400;color:var(--n600)}
 .form input,.form select{font:inherit;font-weight:400;font-size:16px;padding:10px 12px;border:1px solid var(--n200);background:#fff;color:var(--tinta);border-radius:0;width:100%}
 .form input:focus,.form select:focus{outline:2px solid var(--azul-600);outline-offset:-1px;border-color:var(--azul-600)}
+.form textarea{font:inherit;font-weight:400;font-size:15px;line-height:1.5;padding:10px 12px;border:1px solid var(--n200);background:#fff;color:var(--tinta);border-radius:0;width:100%;resize:vertical}
+.form label.check{flex-direction:row;align-items:center;gap:8px;font-weight:400}.form label.check input{width:16px;height:16px}
+.form .fila{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .form.fila,.acceso-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;align-items:end}
 .acceso-form .ancho{grid-column:span 2}
 .botones{display:flex;align-items:end}
