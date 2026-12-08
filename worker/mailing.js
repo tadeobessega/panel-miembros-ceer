@@ -14,10 +14,9 @@
    publicó o quedó sin confirmar se ve como publicación perdida en el calendario de la página de publicaciones, que lee
    /estado-publicaciones.json. Cada miembro registra su mail en /perfil y queda en la lista.
 
-   Salida de los mails: un web app de Google Apps Script que manda desde el Gmail de Tadeo (la URL y la clave se cargan en
-   /mailing) o, si está el secreto RESEND_API_KEY en el Worker, Resend. */
+   Los mails se encolan y salen por las salidas de worker/correo.js (web apps de Apps Script, una por cuenta de Gmail). */
 
-const ZONA_MS = 3 * 3600e3; // Buenos Aires: UTC−3 todo el año
+import { ZONA_MS, ahoraBA, isoD, config, guardarConfig, firmar, firmaOk, tablasCorreo, C, MONO, SANS, e, marco, boton, encolar, enviarYa, estadoCola } from './correo.js';
 const VENTANA_MIN = 120;
 export const DESDE = '2026-12-08'; // primer día con seguimiento de lo publicado
 const HORA_CONFIRMAR = 16 * 60; // desde las 16 se pide confirmar lo del día
@@ -37,6 +36,7 @@ export const TIPOS = {
 let tablasListas = false;
 async function tablas(env) {
   if (tablasListas) return;
+  await tablasCorreo(env);
   await env.DB.batch([
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS mail_destinatarios (email TEXT PRIMARY KEY, nombre TEXT NOT NULL DEFAULT '', activo INTEGER NOT NULL DEFAULT 1, creado TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')))`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS mail_config (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)`),
@@ -50,26 +50,7 @@ async function tablas(env) {
   }
   tablasListas = true;
 }
-async function config(env, clave) { const r = await env.DB.prepare('SELECT valor FROM mail_config WHERE clave = ?').bind(clave).first(); return r ? r.valor : ''; }
-async function guardarConfig(env, clave, valor) { await env.DB.prepare('INSERT INTO mail_config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor').bind(clave, valor).run(); }
-
-/* clave para firmar los enlaces de los mails (se genera sola la primera vez) */
-async function secreto(env) {
-  if (env.MAIL_SECRETO) return env.MAIL_SECRETO;
-  let s = await config(env, 'secreto');
-  if (!s) { s = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join(''); await guardarConfig(env, 'secreto', s); }
-  return s;
-}
-async function firmar(env, texto) {
-  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(await secreto(env)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const f = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(texto));
-  return btoa(String.fromCharCode(...new Uint8Array(f))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 32);
-}
-async function firmaOk(env, texto, s) { const b = await firmar(env, texto); return typeof s === 'string' && s.length === b.length && [...b].every((c, i) => c === s[i]); }
-
 /* ---------------- fechas ---------------- */
-const ahoraBA = (ms = Date.now()) => new Date(ms - ZONA_MS);
-const isoD = (d) => d.toISOString().slice(0, 10);
 const sumar = (f, n) => isoD(new Date(Date.parse(f + 'T12:00:00Z') + n * 864e5));
 const diaSem = (f) => new Date(f + 'T12:00:00Z').getUTCDay();
 const fechaL = (f) => `${DIAS[diaSem(f)]} ${+f.slice(8)} de ${MESES[+f.slice(5, 7) - 1]}`;
@@ -138,11 +119,7 @@ export async function contenido(env, h, tipo, fecha) {
 }
 
 /* ---------------- diseño del mail (tablas y estilos en línea, para Gmail y Outlook) ---------------- */
-const AZUL = '#2840a5', AMBAR = '#d6810c', TINTA = '#171a24', GRIS = '#5d6069', LINEA = '#dfe1e5', FONDO = '#f6f7f9', CIAN = '#138282';
-const MONO = `'Cascadia Code','Cascadia Mono',Consolas,'SFMono-Regular',Menlo,monospace`;
-const SANS = `Inter,'Segoe UI',Roboto,Helvetica,Arial,sans-serif`;
-const e = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const logo = (color, cursor, tam = 26) => `<span style="font-family:${MONO};font-weight:700;font-size:${tam}px;line-height:1;color:${color};letter-spacing:-.02em">ceer</span><span style="display:inline-block;width:${Math.round(tam * .45)}px;height:${Math.round(tam * .19)}px;background:${cursor};margin-left:2px;vertical-align:baseline"></span>`;
+const { AZUL, AMBAR, TINTA, GRIS, LINEA, CIAN } = C;
 const ORGC = { CEER: AMBAR, INDEC: AZUL, BCRA: CIAN, Finanzas: CIAN };
 
 export async function html(env, origen, c, email) {
@@ -155,7 +132,7 @@ export async function html(env, origen, c, email) {
           ${conFecha ? `<div style="font-family:${SANS};font-size:12px;color:${GRIS};margin:0 0 4px">${e(fechaLM(g.f))}</div>` : ''}
           <a href="${PAGINA_PUB}#${e(g.ind)}" style="font-family:${MONO};font-weight:700;font-size:18px;line-height:24px;color:${TINTA};text-decoration:none">${e(g.pestana)}</a>
           ${g.items.map((i) => `<div style="font-family:${SANS};font-size:14px;line-height:20px;color:${GRIS};margin-top:6px"><span style="display:inline-block;font-family:${MONO};font-size:11px;font-weight:700;color:#fff;background:${ORGC[i.org]};padding:2px 6px;margin-right:8px;vertical-align:1px">${i.org}</span>${e(i.t)}</div>`).join('')}
-          ${c.conBotones ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:14px"><tr><td style="background:${AZUL}"><a href="${await enlace(g.k)}" style="display:inline-block;padding:10px 18px;font-family:${SANS};font-weight:600;font-size:14px;color:#fff;text-decoration:none">Sí, se publicó</a></td><td style="width:8px"></td><td style="border:1px solid ${LINEA};background:#fff"><a href="${await enlace(g.k, 'no')}" style="display:inline-block;padding:9px 17px;font-family:${SANS};font-weight:600;font-size:14px;color:${TINTA};text-decoration:none">No se publicó</a></td></tr></table>` : ''}
+          ${c.conBotones ? `<div style="margin-top:14px">${boton(await enlace(g.k), 'Sí, se publicó')}${boton(await enlace(g.k, 'no'), 'No se publicó', 'blanco')}</div>` : ''}
         </td></tr>
       </table>
     </td></tr>`;
@@ -170,33 +147,9 @@ export async function html(env, origen, c, email) {
     if (!cuerpo) cuerpo = `<tr><td style="font-family:${SANS};font-size:15px;color:${GRIS};padding:8px 0 16px">Esta semana no hay publicaciones de los indicadores de la página.</td></tr>`;
   } else for (const g of c.grupos) cuerpo += await tarjeta(g, false);
   const todos = c.conBotones && c.grupos.length > 1 ? `<tr><td style="padding:4px 0 8px"><a href="${await enlace(c.fecha + '|*')}" style="font-family:${SANS};font-size:14px;color:${AZUL}">Se publicó todo lo de hoy</a></td></tr>` : '';
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${e(c.asunto)}</title></head>
-<body style="margin:0;padding:0;background:${FONDO}">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">${e(c.bajada)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${FONDO}"><tr><td align="center" style="padding:24px 12px">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
-    <tr><td style="background:#fff;border:1px solid ${LINEA};border-bottom:0;padding:18px 24px">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-        <td>${logo(AZUL, AMBAR)}</td>
-        <td align="right" style="font-family:${SANS};font-size:13px;color:${GRIS}">Calendario de publicaciones</td>
-      </tr></table>
-    </td></tr>
-    <tr><td style="background:${AZUL};padding:28px 24px 26px">
-      <div style="font-family:${MONO};font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#c0d0f9;margin:0 0 8px">INDEC y CEER <span style="color:${AMBAR}">/</span> ${e(TIPOS[c.tipo].nombre)}</div>
-      <div style="font-family:${MONO};font-weight:700;font-size:30px;line-height:36px;color:#fff">${e(c.titulo)}</div>
-      <div style="font-family:${SANS};font-size:15px;line-height:22px;color:#dfe6fb;margin-top:10px">${e(c.bajada)}</div>
-    </td></tr>
-    <tr><td style="padding:20px 0 4px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${cuerpo}${todos}</table></td></tr>
-    <tr><td style="padding:4px 0 20px"><a href="${PAGINA_PUB}#calendario" style="font-family:${SANS};font-weight:600;font-size:14px;color:${AZUL}">Ver el calendario completo</a></td></tr>
-    <tr><td style="background:${AZUL};padding:20px 24px">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-        <td>${logo('#ffffff', '#f7ac4d', 20)}</td>
-        <td align="right" style="font-family:${SANS};font-size:12px;line-height:18px;color:#c0d0f9">Centro de Estudios Económicos Renovación</td>
-      </tr></table>
-    </td></tr>
-    <tr><td style="padding:14px 4px;font-family:${SANS};font-size:12px;line-height:18px;color:${GRIS}">Solo entran los indicadores que tienen pestaña en la página de publicaciones y las difusiones del CEER. Fuente: calendarios anticipados del INDEC, el BCRA y la Secretaría de Finanzas. Te llega porque estás en la lista del panel de miembros. <a href="${baja}" style="color:${GRIS}">Darme de baja</a>.</td></tr>
-  </table>
-</td></tr></table></body></html>`;
+  return marco({ asunto: c.asunto, producto: 'Calendario de publicaciones', volanta: `INDEC y CEER <span style="color:${C.AMBAR3}">/</span> ${e(TIPOS[c.tipo].nombre)}`, titulo: c.titulo, bajada: c.bajada,
+    cuerpo: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${cuerpo}${todos}<tr><td style="padding:8px 0 12px"><a href="${PAGINA_PUB}#calendario" style="font-family:${SANS};font-weight:600;font-size:14px;color:${AZUL}">Ver el calendario completo</a></td></tr></table>`,
+    aviso: `Solo entran los indicadores que tienen pestaña en la página de publicaciones y las difusiones del CEER. Fuente: calendarios anticipados del INDEC, el BCRA y la Secretaría de Finanzas. Te llega porque estás en la lista del panel de miembros. <a href="${baja}" style="color:${GRIS}">Darme de baja</a>.` });
 }
 
 function textoPlano(c) {
@@ -207,35 +160,12 @@ function textoPlano(c) {
 }
 
 /* ---------------- envío ---------------- */
-async function salida(env) {
-  const url = await config(env, 'webhook_url'), clave = await config(env, 'webhook_clave');
-  if (url) return { tipo: 'Apps Script', url, clave };
-  if (env.RESEND_API_KEY) return { tipo: 'Resend' };
-  return null;
-}
-async function mandarUno(env, s, para, asunto, htmlTxt, texto) {
-  if (s.tipo === 'Apps Script') {
-    const r = await fetch(s.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ clave: s.clave, para, asunto, html: htmlTxt, texto, nombre: 'CEER' }) });
-    const t = await r.text();
-    let j; try { j = JSON.parse(t); } catch { throw new Error(`Apps Script respondió ${r.status}: ${t.slice(0, 120)}`); }
-    if (!j.ok) throw new Error('Apps Script: ' + (j.error || 'error'));
-    return;
-  }
-  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from: env.MAIL_DESDE || 'CEER <onboarding@resend.dev>', to: [para], subject: asunto, html: htmlTxt, text: texto }) });
-  if (!r.ok) throw new Error(`Resend ${r.status}: ${(await r.text()).slice(0, 120)}`);
-}
-
-/* manda un mail ya armado a una lista; devuelve { ok, fallos } */
-export async function enviar(env, origen, c, destinatarios, prefijo = '') {
-  const s = await salida(env);
-  if (!s) throw new Error('falta configurar la salida de mails en /mailing');
-  let ok = 0; const fallos = [];
-  for (const d of destinatarios) {
-    try { await mandarUno(env, s, d, prefijo + c.asunto, await html(env, origen, c, d), textoPlano(c)); ok++; }
-    catch (err) { fallos.push(`${d}: ${err.message}`); }
-  }
-  return { ok, fallos };
+/* encola un mail armado para cada destinatario */
+async function encolarAlerta(env, origen, c, destinatarios, ref) {
+  const M = [];
+  for (const d of destinatarios) M.push({ para: d, asunto: c.asunto, html: await html(env, origen, c, d), texto: textoPlano(c), tipo: 'alerta', ref });
+  await encolar(env, M);
+  return M.length;
 }
 
 async function activos(env) {
@@ -266,12 +196,10 @@ export async function correrMailing(env, h, origen) {
     if (!c) { await env.DB.prepare('INSERT OR IGNORE INTO mail_envios (clave, enviado, estado) VALUES (?, ?, ?)').bind(clave, Date.now(), 'sin publicaciones: no se mandó').run(); continue; }
     const lista = await activos(env);
     if (!lista.length) continue;
-    const ins = await env.DB.prepare('INSERT OR IGNORE INTO mail_envios (clave, enviado, estado) VALUES (?, ?, ?)').bind(clave, Date.now(), 'enviando').run();
+    const ins = await env.DB.prepare('INSERT OR IGNORE INTO mail_envios (clave, enviado, estado) VALUES (?, ?, ?)').bind(clave, Date.now(), 'en la cola').run();
     if (!ins.meta.changes) continue;
-    let r;
-    try { r = await enviar(env, origen, c, lista); } catch (err) { r = { ok: 0, fallos: [err.message] }; }
-    if (!r.ok) { await env.DB.prepare('DELETE FROM mail_envios WHERE clave = ?').bind(clave).run(); console.log('Mailing', clave, r.fallos.join(' | ')); continue; }
-    await env.DB.prepare('UPDATE mail_envios SET destinatarios = ?, estado = ? WHERE clave = ?').bind(r.ok, r.fallos.length ? 'con fallos: ' + r.fallos.join(' | ').slice(0, 400) : 'enviado', clave).run();
+    const n = await encolarAlerta(env, origen, c, lista, clave);
+    await env.DB.prepare('UPDATE mail_envios SET destinatarios = ? WHERE clave = ?').bind(n, clave).run();
   }
 }
 
@@ -296,16 +224,22 @@ export function rutasMailing(h) {
         } else if (acc === 'quitar') {
           await env.DB.prepare('DELETE FROM mail_destinatarios WHERE email = ?').bind(String(f.get('email'))).run(); msj = ok('Quitado de la lista.');
         } else if (acc === 'salida') {
-          const w = String(f.get('webhook_url') || '').trim(), k = String(f.get('webhook_clave') || '').trim();
-          if (w && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(w)) msj = error('La URL tiene que ser la del web app de Apps Script (https://script.google.com/macros/s/.../exec).');
-          else { await guardarConfig(env, 'webhook_url', w); if (k) await guardarConfig(env, 'webhook_clave', k); msj = ok('Salida de mails guardada.'); }
+          const w = String(f.get('url') || '').trim(), k = String(f.get('clave') || '').trim(), nom = String(f.get('nombre') || '').trim().slice(0, 80), uso = ['todos', 'alertas', 'newsletter'].includes(f.get('uso')) ? f.get('uso') : 'todos', cuota = Math.max(1, Math.min(1500, +f.get('cuota') || 95));
+          if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(w)) msj = error('La URL tiene que ser la del web app de Apps Script (https://script.google.com/macros/s/.../exec).');
+          else if (!k || !nom) msj = error('Falta el nombre o la clave.');
+          else { await env.DB.prepare('INSERT INTO mail_salidas (nombre, url, clave, uso, cuota) VALUES (?, ?, ?, ?, ?)').bind(nom, w, k, uso, cuota).run(); msj = ok('Salida agregada.'); }
+        } else if (acc === 'salida-uso') {
+          const uso = ['todos', 'alertas', 'newsletter'].includes(f.get('uso')) ? f.get('uso') : 'todos';
+          await env.DB.prepare('UPDATE mail_salidas SET uso = ?, activa = ? WHERE id = ?').bind(uso, f.get('activa') === '0' ? 0 : 1, +f.get('id')).run(); msj = ok('Salida actualizada.');
+        } else if (acc === 'reintentar') {
+          await env.DB.prepare("UPDATE mail_cola SET estado = 'pendiente', intentos = 0, desde = ? WHERE estado = 'error'").bind(Date.now()).run(); msj = ok('Los mails con error vuelven a la cola.');
         } else if (acc === 'prueba') {
           const tipo = String(f.get('tipo')), fecha = String(f.get('fecha') || ''), para = String(f.get('para') || '').trim().toLowerCase();
           if (!TIPOS[tipo] || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) msj = error('Elegí el tipo y la fecha.');
           else {
             const c = await contenido(env, h, tipo, fecha);
             if (!c) msj = error(`El ${fechaL(fecha)} no hay nada para ese mail${tipo === 'consulta' || tipo === 'recordatorio' ? ' (o ya está todo confirmado)' : ''}.`);
-            else { const r = await enviar(env, url.origin, c, [para || 'tadeobessega@gmail.com'], '[Prueba] '); msj = r.ok ? ok(`Prueba enviada a ${para || 'tadeobessega@gmail.com'}.`) : error('No salió: ' + r.fallos.join(' | ')); }
+            else { const d = para || 'tadeobessega@gmail.com'; await enviarYa(env, { para: d, asunto: '[Prueba] ' + c.asunto, html: await html(env, url.origin, c, d), texto: textoPlano(c) }); msj = ok(`Prueba enviada a ${d}.`); }
           }
         } else if (acc === 'desconfirmar') {
           await env.DB.prepare('DELETE FROM mail_publicado WHERE unidad = ?').bind(String(f.get('unidad'))).run(); msj = ok('Confirmación borrada.');
@@ -314,7 +248,7 @@ export function rutasMailing(h) {
     }
     const { results: dest } = await env.DB.prepare('SELECT * FROM mail_destinatarios ORDER BY activo DESC, email').all();
     const { results: envios } = await env.DB.prepare('SELECT * FROM mail_envios ORDER BY enviado DESC LIMIT 15').all();
-    const hoy = isoD(ahoraBA()), s = await salida(env), webhook = await config(env, 'webhook_url');
+    const hoy = isoD(ahoraBA()), cola = await estadoCola(env), s = cola.salidas.some((x) => x.activa);
     let proximos = [], errCal = '';
     try { proximos = grupos(await calendario(env, h), hoy, sumar(hoy, 6)); } catch (err) { errCal = err.message; }
     const conf = await confirmados(env, proximos.map((g) => g.k));
@@ -358,12 +292,25 @@ export function rutasMailing(h) {
         <div class="botones"><button class="boton" type="submit">Enviar prueba</button></div></form>
         <p class="texto sin" style="margin-top:16px">Ver sin mandar: ${Object.entries(TIPOS).map(([k, t]) => `<a href="/mailing/vista?tipo=${k}&fecha=${k === 'semanal' ? (() => { let f = hoy; while (diaSem(f) !== 1) f = sumar(f, 1); return f; })() : k === 'previa' ? sumar(hoy, 1) : hoy}" target="_blank">${esc(t.nombre.toLowerCase())}</a>`).join(' · ')}.</p></div>
     </section>
-    <section><h2>Salida de los mails</h2>
-      <div class="caja"><p class="texto">${s ? `Configurada: ${esc(s.tipo)}.` : 'Sin configurar.'} Los mails salen desde el Gmail de Tadeo con un web app de Google Apps Script (el código está en <span class="mono">mailing/apps-script.gs</span> del repo).</p>
-        <form method="post" action="/mailing" class="form fila"><input type="hidden" name="accion" value="salida">
-        <label>URL del web app<input name="webhook_url" value="${esc(webhook)}" placeholder="https://script.google.com/macros/s/.../exec"></label>
-        <label>Clave <span class="ayuda">(la misma que en Apps Script; vacía deja la actual)</span><input name="webhook_clave" type="password" autocomplete="off"></label>
-        <div class="botones"><button class="boton" type="submit">Guardar</button></div></form></div>
+    <section><h2>Salidas y cola</h2>
+      <p class="texto">Cada salida es un web app de Apps Script en una cuenta de Gmail (código en <span class="mono">mailing/apps-script.gs</span>) y manda unos 100 mails por día. Si no alcanza, sumá otra cuenta. Todo pasa por una cola: primero las alertas, después las confirmaciones de suscripción y al final el newsletter; lo que no entra en el cupo del día sale al día siguiente.</p>
+      <div class="tabla"><table><tr><th>Salida</th><th>Uso</th><th>Hoy</th><th></th></tr>
+      ${cola.salidas.map((x) => `<tr${x.activa ? '' : ' class="inactiva"'}><td>${esc(x.nombre)}</td><td>${esc({ todos: 'Todo', alertas: 'Alertas del equipo', newsletter: 'Newsletter' }[x.uso])}</td>
+        <td class="mono">${x.dia === cola.hoy ? `${x.usados} enviados${x.quedan != null ? `, quedan ${x.quedan}` : ''}${x.agotada === cola.hoy ? ', sin cupo' : ''}` : '0 enviados'}</td>
+        <td><form method="post" action="/mailing" class="acciones"><input type="hidden" name="accion" value="salida-uso"><input type="hidden" name="id" value="${x.id}"><select name="uso">${['todos', 'alertas', 'newsletter'].map((v) => `<option value="${v}"${v === x.uso ? ' selected' : ''}>${v}</option>`).join('')}</select><select name="activa"><option value="1"${x.activa ? ' selected' : ''}>activa</option><option value="0"${x.activa ? '' : ' selected'}>pausada</option></select><button class="link" type="submit">Guardar</button></form></td></tr>`).join('') || '<tr><td colspan="4">Sin salidas.</td></tr>'}
+      </table></div>
+      <p class="texto" style="margin-top:12px">Cola: <span class="mono">${cola.pendientes || 0}</span> pendientes, <span class="mono">${cola.enviadosHoy || 0}</span> enviados hoy (${cola.news || 0} del newsletter)${cola.errores.length ? ` · <b>${cola.errores.length} con error</b>` : ''}.</p>
+      ${cola.errores.length ? `<div class="tabla"><table><tr><th>Para</th><th>Asunto</th><th>Error</th></tr>${cola.errores.map((x) => `<tr><td class="mono">${esc(x.para)}</td><td>${esc(x.asunto)}</td><td>${esc(x.error)}</td></tr>`).join('')}</table></div>
+        <form method="post" action="/mailing" style="margin-top:8px"><input type="hidden" name="accion" value="reintentar"><button class="boton chico gris" type="submit">Reintentar los que dieron error</button></form>` : ''}
+      <details class="caja" style="margin-top:16px"><summary>Agregar otra salida (otra cuenta de Gmail)</summary>
+        <form method="post" action="/mailing" class="form fila" style="margin-top:12px"><input type="hidden" name="accion" value="salida">
+        <label>Nombre<input name="nombre" placeholder="Gmail del CEER (ceerenovacion@gmail.com)"></label>
+        <label>URL del web app<input name="url" placeholder="https://script.google.com/macros/s/.../exec"></label>
+        <label>Clave<input name="clave" type="password" autocomplete="off"></label>
+        <label>Uso<select name="uso"><option value="todos">Todo</option><option value="alertas">Alertas del equipo</option><option value="newsletter">Newsletter</option></select></label>
+        <label>Cupo diario<input name="cuota" type="number" value="95" min="1" max="1500"></label>
+        <div class="botones"><button class="boton" type="submit">Agregar</button></div></form></details>
+      <p class="texto" style="margin-top:12px"><a href="/suscriptores">Suscriptores del newsletter del resumen →</a></p>
     </section>
     <section><h2>Últimos envíos</h2>
       <div class="tabla"><table><tr><th>Mail</th><th>Para el día</th><th>Salió</th><th>Destinatarios</th><th>Estado</th></tr>

@@ -104,3 +104,28 @@ corre `npm run datos` allá.
   (`mail_config`). Alternativa: secreto `RESEND_API_KEY` (y `MAIL_DESDE`) en el Worker.
 - Las tablas se crean solas; también están en `worker/schema.sql`.
 - Instalado el 8/12/2026: proyecto "Mails panel CEER" en script.google.com (cuenta tadeobessega@gmail.com), implementado como app web con acceso "Cualquiera" y protegido por la clave; la URL y la clave ya están en `mail_config`.
+
+## Newsletter del resumen semanal
+
+`worker/newsletter.js` (con la cola y las salidas de `worker/correo.js`). La página pública del resumen
+(https://resumen-ceer.tadeobessega.workers.dev, Worker propio armado desde `publicaciones-ceer/resumen`, sin enlaces al bot)
+tiene el formulario de suscripción: mail, nombre opcional y frecuencia (semanal o mensual). El alta va a `/newsletter/alta`
+(única ruta que acepta POST de otro origen, solo desde la página del resumen) y queda pendiente hasta que la persona confirma
+desde el mail (doble confirmación). Cada mail trae enlaces firmados para cambiar la frecuencia o darse de baja.
+
+- Semanal: cuando aparece un número nuevo en `resumen/numeros/indice.json` (los viernes a las 9), a los suscriptores semanales.
+- Mensual: con el primer número de cada mes, los números publicados el mes anterior.
+- Administración: `/suscriptores` (lista, pruebas, reenvío del último número). Salidas y cola: `/mailing`.
+- Logo de los mails: `public/mail/logo-claro.png` y `logo-azul.png` (PNG del SVG de la marca), públicos en `/mail/`.
+
+### Límites (todo gratuito)
+
+| Pieza | Límite | Qué pasa al llegar |
+|---|---|---|
+| Gmail con Apps Script (cuenta personal) | unos 100 destinatarios por día y por cuenta | La cola deja el resto para el día siguiente. Para más, se suma otra cuenta de Gmail como salida en `/mailing` (cada una suma 100). |
+| Cloudflare Workers gratis | 50 pedidos salientes por corrida, 100.000 pedidos por día | La cola manda 20 mails por corrida del cron (240 por hora). |
+| D1 gratis | 5 GB, 100.000 escrituras por día | Alcanza para miles de suscriptores. |
+| Formulario | 5 altas por hora por IP, 60 mails de confirmación por día | Frena abusos que gasten el cupo de Gmail. |
+
+Con una sola cuenta de Gmail entran unas 80 personas en el semanal (el resto del cupo queda para las alertas del equipo).
+Con dos cuentas, unas 180. Más allá de unos cientos conviene un dominio propio con un servicio de envío.

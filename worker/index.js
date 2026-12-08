@@ -6,6 +6,8 @@
 
 import { usuarioGitHub, darAcceso, quitarAcceso, estadoBackups, chequeoToken, DUENO } from './github.js';
 import { rutasMailing, correrMailing } from './mailing.js';
+import { rutasNewsletter, correrNewsletter } from './newsletter.js';
+import { drenar } from './correo.js';
 
 const ORIGEN = 'https://panel-miembros-ceer.tadeobessega.workers.dev';
 
@@ -112,7 +114,14 @@ export default {
     nombreToken(env);
     const url = new URL(request.url);
     try {
-      if (request.method === 'POST' && !mismoOrigen(request, url)) return texto('Origen no permitido', 403);
+      /* logos de los mails: públicos (los piden Gmail y los demás clientes de correo) */
+      if (url.pathname.startsWith('/mail/') && /\.png$/.test(url.pathname)) {
+        const r = await env.ASSETS.fetch(new Request(new URL(url.pathname, url.origin)));
+        const hd = new Headers(r.headers); hd.set('cache-control', 'public, max-age=604800'); hd.set('access-control-allow-origin', '*');
+        return new Response(r.body, { status: r.status, headers: hd });
+      }
+      /* el alta del newsletter llega desde la página del resumen (otro origen): la ruta controla el origen */
+      if (request.method === 'POST' && url.pathname !== '/newsletter/alta' && !mismoOrigen(request, url)) return texto('Origen no permitido', 403);
       const pag = PAGINAS.find((x) => url.pathname === x || url.pathname.startsWith(x + '/'));
       if (pag) return await paginaInterna(request, env, url, pag);
       const r = RUTAS[url.pathname];
@@ -132,7 +141,12 @@ export default {
     if (!env.GITHUB_TOKEN) return;
     const cadaCinco = event.cron !== '17 * * * *';
     /* cada 5 minutos: mails del calendario de publicaciones (worker/mailing.js) */
-    if (cadaCinco) { try { await correrMailing(env, ayudasMailing(), ORIGEN); } catch (e) { console.log('Mailing:', e.message); } }
+    if (cadaCinco) {
+      try { await correrMailing(env, ayudasMailing(), ORIGEN); } catch (e) { console.log('Mailing:', e.message); }
+      /* newsletter del resumen (worker/newsletter.js) y cola de mails (worker/correo.js) */
+      try { await correrNewsletter(env, ayudasMailing()); } catch (e) { console.log('Newsletter:', e.message); }
+      try { await drenar(env); } catch (e) { console.log('Cola de mails:', e.message); }
+    }
     /* cada 5 minutos: dispara la actualización de los datos del INDEC si hay una publicación esperando */
     if (cadaCinco) { try { await dispararIndec(env); } catch (e) { console.log('INDEC:', e.message); } }
     /* los que quedaron sin acceso porque faltaba el token se revisan primero, y también en la corrida de cada 5 minutos */
@@ -182,7 +196,7 @@ const RUTAS = {
 /* envueltas en funciones: ok, error y redirigir se definen más abajo */
 const ayudasMailing = () => ({ exigir: (...a) => exigir(...a), pagina: (...a) => pagina(...a), esc: (t) => esc(t), ok: (t) => ok(t), error: (t) => error(t), redirigir: (...a) => redirigir(...a), leerRepo: (...a) => leerRepo(...a) });
 const MAILING = rutasMailing(ayudasMailing());
-Object.assign(RUTAS, MAILING.rutas);
+Object.assign(RUTAS, MAILING.rutas, rutasNewsletter(ayudasMailing()));
 
 /* ---------------- sesión ---------------- */
 async function sesion(request, env) {
