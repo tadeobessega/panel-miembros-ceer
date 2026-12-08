@@ -75,18 +75,20 @@ export const boton = (href, texto, tipo = 'azul') => {
 };
 
 /* marco: cabecera blanca (logo + producto), apertura azul, cuerpo, pie azul con el logo y aviso final */
-export function marco({ asunto, preheader, producto, volanta, titulo, bajada, cuerpo, aviso }) {
+export function marco({ asunto, preheader, producto, fecha, volanta, titulo, bajada, cuerpo, aviso }) {
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">${FUENTES}<title>${e(asunto)}</title></head>
 <body style="margin:0;padding:0;background:${C.FONDO};-webkit-text-size-adjust:100%">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">${e(preheader || bajada || '')}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.FONDO}"><tr><td align="center" style="padding:24px 12px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
     <tr><td style="background:#fff;border:1px solid ${C.LINEA};border-bottom:0;padding:20px 24px 18px">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="bottom" style="padding:0">
       <table role="presentation" cellpadding="0" cellspacing="0"><tr>
         <td valign="bottom" style="padding:0">${logoImg('claro', 24)}</td>
         <td valign="bottom" style="padding:0 0 0 14px"><div style="width:1px;height:24px;background:${C.LINEA}"></div></td>
         <td valign="bottom" style="padding:0 0 0 14px;font-family:${SANS};font-weight:600;font-size:18px;line-height:15px;color:${C.TINTA};white-space:nowrap">${e(producto)}</td>
-      </tr></table>
+      </tr></table></td>
+      ${fecha ? `<td align="right" valign="bottom" style="padding:0;font-family:${MONO};font-size:13px;line-height:11px;color:${C.GRIS};white-space:nowrap">${e(fecha)}</td>` : ''}</tr></table>
     </td></tr>
     <tr><td style="background:${C.AZUL};padding:28px 24px 26px">
       ${volanta ? `<div style="font-family:${SANS};font-size:14px;line-height:20px;color:${C.AZUL2};margin:0 0 8px">${volanta}</div>` : ''}

@@ -109,18 +109,22 @@ corre `npm run datos` allá.
 
 `worker/newsletter.js` (con la cola y las salidas de `worker/correo.js`). Hay una sola suscripción: el resumen semanal
 y los envíos especiales. La página pública del resumen (https://resumen-ceer.tadeobessega.workers.dev, Worker propio armado
-desde `publicaciones-ceer/resumen`, sin enlaces al bot) pide el mail al entrar, sin contraseña: `/newsletter/entrar` dice si
-ya está suscripto (y el nombre para el saludo); si no, la página pide nombre y aceptación y llama a `/newsletter/alta`.
-El alta queda pendiente hasta que la persona confirma desde el mail (doble confirmación). La baja se hace desde cualquier
-mail o desde la página (`/newsletter/salir`). Esas tres rutas aceptan POST solo desde la página del resumen y tienen tope por IP.
+desde `publicaciones-ceer/resumen`, sin enlaces al bot) pide de una el mail, el nombre y la aceptación, sin contraseña, y
+llama a `/newsletter/alta`: la suscripción queda hecha en el acto y llega un mail de aviso con "¿No fuiste vos?
+Desuscribite". La baja se hace desde cualquier mail, desde el "Botón de desuscripción" de la entrada o desde la página
+(`/newsletter/salir`). Esas rutas aceptan POST solo desde la página del resumen y tienen tope por IP.
 
-- Semanal: cuando aparece un número nuevo en `resumen/numeros/indice.json` (los viernes a las 9), con el gráfico del IPCEER
-  (`resumen/numeros/N-ipceer.png`, lo genera la acción del resumen).
+- Entregas semanales: NO salen solas. Cuando la acción del resumen publica una entrega nueva, a Tadeo le llega un aviso y la
+  entrega queda "por autorizar" en `/suscriptores` (y en el inicio del panel para los administradores): ahí se ven el PDF,
+  la página y el mail, se manda una prueba y se autoriza el envío.
+- El mail de la entrega: cabecera con "Resumen semanal #N" y la semana, el titular como título y una bajada armada con los
+  datos; los cuatro datos destacados; los gráficos del IPCEER y del riesgo país (y del ISCEER si hay dato nuevo), con el
+  formato de los gráficos estáticos del bot (`resumen/numeros/N-*.png`, los genera la acción del resumen).
+- Invitaciones: en `/suscriptores` se pegan mails y les llega una invitación para entrar al resumen (se suscriben al entrar).
 - Especiales: se arman en `/suscriptores` (asunto, título, texto, imagen opcional y botón), con vista previa y prueba.
 - Salidas: el newsletter sale del Gmail del CEER (ceerenovacion@gmail.com, proyecto de Apps Script "Mails newsletter CEER");
   las alertas del equipo, del Gmail de Tadeo ("Mails panel CEER"). Cada cuenta tiene su propio cupo diario.
-- Imágenes: viajan adentro del mail (Apps Script las baja y las pone como imágenes en línea), así se ven aunque el
-  cliente de correo bloquee imágenes externas. Los logos están en `public/mail/` (públicos).
+- Imágenes: viajan adentro del mail (Apps Script las baja y las pone en línea). Los logos están en `public/mail/`.
 
 ### Límites (todo gratuito)
 

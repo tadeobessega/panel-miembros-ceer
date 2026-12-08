@@ -2,14 +2,15 @@
 
    Entrada y alta: la página del resumen (https://resumen-ceer.tadeobessega.workers.dev) pide el mail al entrar, como la
    entrada del panel pero sin contraseña. /newsletter/entrar dice si ese mail ya está suscripto (y con qué nombre, para
-   el saludo); si no, la página pide el nombre y la aceptación y llama a /newsletter/alta. El alta queda pendiente hasta
-   que la persona confirma desde el mail (doble confirmación: nadie puede anotar a otro); mientras tanto puede leer.
+   el saludo). La página pide de una el mail, el nombre y la aceptación y llama a /newsletter/alta: la suscripción
+   queda hecha en el acto y llega un mail de aviso con "¿No fuiste vos? Desuscribite".
    La baja se hace desde cualquier mail (enlace firmado) o desde la página del resumen (/newsletter/salir).
 
    Envíos (cron de cada 5 minutos, worker/index.js):
-     semanal    cuando aparece un número nuevo en resumen/numeros/indice.json (los viernes a las 9 lo publica la acción
-                de GitHub). Solo números publicados hace menos de 3 días. Lleva el gráfico del IPCEER si la acción generó
-                resumen/numeros/N-ipceer.png.
+     semanal    cuando aparece una entrega nueva en resumen/numeros/indice.json (los viernes a las 9 la publica la acción
+                de GitHub) NO se manda sola: le llega un aviso a Tadeo y la entrega queda "por autorizar" en /suscriptores,
+                donde se ve el PDF, la página y el mail, y se autoriza el envío. Lleva los gráficos que genera la acción
+                (resumen/numeros/N-ipceer.png, N-riesgo.png y N-isceer.png si hay dato nuevo del ISCEER).
      especiales se arman y se mandan a mano desde /suscriptores.
    Todo va a la cola de worker/correo.js por la salida "newsletter" (el Gmail del CEER): lo que no entra en el cupo diario
    sale al otro día. Límites en el README. */
@@ -17,11 +18,11 @@ import { ORIGEN, ahoraBA, isoD, e, C, MONO, SANS, marco, boton, firmar, firmaOk,
 
 const PUB = 'https://publicaciones-ceer.tadeobessega.workers.dev';
 const RESUMEN = 'https://resumen-ceer.tadeobessega.workers.dev/'; // página pública del resumen (Worker propio, sin enlaces al bot)
-const MONITOR = 'https://estudiosrenovacion.com/pages/monitor/';
+const MONITOR = 'https://estudiosrenovacion.tadeobessega.workers.dev/pages/monitor/'; // página provisoria del sitio (estudiosrenovacion.com está caído)
 const ORIGENES_ALTA = ['https://resumen-ceer.tadeobessega.workers.dev', PUB];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MAX_CONFIRMACIONES_DIA = 60; // tope de mails de confirmación por día (frena abusos del formulario)
-export const CONSENTIMIENTO = 'Acepto recibir por mail el resumen semanal y los envíos especiales del CEER. Me puedo dar de baja cuando quiera.';
+export const CONSENTIMIENTO = 'Acepto recibir por mail el resumen semanal y los envíos especiales del CEER';
 
 let listas = false;
 export async function tablasNews(env) {
@@ -32,13 +33,16 @@ export async function tablasNews(env) {
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS news_envios (clave TEXT PRIMARY KEY, creado INTEGER NOT NULL, destinatarios INTEGER NOT NULL DEFAULT 0, detalle TEXT)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS news_intentos (ip TEXT NOT NULL, cuando INTEGER NOT NULL)`)
   ]);
+  try { await env.DB.prepare("ALTER TABLE news_envios ADD COLUMN estado TEXT NOT NULL DEFAULT 'enviado'").run(); } catch (e) { /* ya existe */ }
   listas = true;
 }
 
 /* ---------------- datos del resumen ---------------- */
 async function leerJSON(h, env, ruta) { const a = await h.leerRepo(env, ruta); if (!a) throw new Error('no se pudo leer ' + ruta); return JSON.parse(a.texto || await (await fetch(a.url)).text()); }
 const indice = (h, env) => leerJSON(h, env, 'resumen/numeros/indice.json');
-const numero = (h, env, n) => leerJSON(h, env, `resumen/numeros/${n}.json`);
+const numero0 = (h, env, n) => leerJSON(h, env, `resumen/numeros/${n}.json`);
+/* el número con el titular del índice (el titular del mail sale de ahí) */
+const numero = async (h, env, n) => { const [N, I] = await Promise.all([numero0(h, env, n), indice(h, env)]); const x = I.find((y) => y.n === +n); return { ...N, titular: N.titular || (x && x.titular) || '' }; };
 const fechaL = (f) => `${+f.slice(8)} de ${MESES[+f.slice(5, 7) - 1]}`;
 
 /* ---------------- piezas del mail ---------------- */
@@ -74,31 +78,67 @@ function ultimos(U) {
 const AVISO = `Te llega porque te suscribiste al resumen del CEER. <a href="{{BAJA}}" style="color:${C.GRIS}">Darme de baja</a>.`;
 const grafico = (src, alt) => src ? `<img src="${src}" width="576" alt="${e(alt)}" style="display:block;width:100%;max-width:576px;height:auto;border:1px solid ${C.LINEA};margin:4px 0 14px">` : '';
 
-export function mailSemanal(N, grafIpceer) {
+const MC = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const dmc = (f) => `${+f.slice(8)}-${MC[+f.slice(5, 7) - 1]}`;
+const primeraOracion = (t) => { const m = String(t || '').match(/^.+?[.:](?=\s+[A-ZÁÉÍÓÚÑ¿]|$)/); return m ? m[0] : String(t || ''); };
+/* titular del número con las mayúsculas que corresponden: "IPCEER 0,18% · Riesgo país 984" */
+const titular = (t) => String(t || '').split(' · ').map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(' · ');
+function bajadaSemanal(N) {
+  const I = N.ipceer, R = (N.mercados && N.mercados.tablero || []).find((x) => x.k === 'riesgo'), P = [];
+  const pc = (v) => v.toFixed(2).replace('.', ',') + '%';
+  if (I && I.var != null) P.push(`Los alimentos en GBA subieron ${pc(I.var)} en la semana${I.previa != null ? `, ${I.var < I.previa ? 'menos' : I.var > I.previa ? 'más' : 'lo mismo'} que la anterior (${pc(I.previa)})` : ''}`);
+  if (R && R.var != null) P.push(`el riesgo país ${R.var > 0 ? 'subió' : R.var < 0 ? 'bajó' : 'quedó igual,'} ${R.var ? Math.abs(R.var) + ' puntos, ' : ''}a ${R.v.replace(' pb', '')}`);
+  return P.length ? P.join(' y ') + '.' : '';
+}
+/* gráficos de la entrega: url o null si la acción del resumen no lo generó */
+async function graficos(n) {
+  const G = {};
+  await Promise.all(['ipceer', 'riesgo', 'isceer'].map(async (k) => {
+    const url = `${RESUMEN}numeros/${n}-${k}.png`;
+    try { const r = await fetch(url, { method: 'HEAD' }); G[k] = r.ok ? url : null; } catch { G[k] = null; }
+  }));
+  return G;
+}
+export function mailSemanal(N, G = {}) {
+  const sec = (t, img, alt, txt) => titulo2(t) + grafico(img, alt) + (txt ? parrafo(primeraOracion(txt)) : '');
+  const indec = (N.indec || []).filter((b) => b.titulo && b.cifra);
   const cuerpo = destacados(N.destacados || []) +
-    (N.ipceer && N.ipceer.texto ? titulo2('IPCEER alimentos GBA') + grafico(grafIpceer, 'IPCEER semanal: alimentos y bebidas en GBA') + parrafo(N.ipceer.texto) : '') +
-    (N.isceer && N.isceer.texto ? titulo2('ISCEER, salarios registrados') + parrafo(N.isceer.texto) : '') +
-    ultimos(N.ultimos) +
-    `<div style="margin-top:20px">${boton(`${RESUMEN}#${N.n}`, 'Leer el resumen completo')}${N.pdf ? boton(`${RESUMEN}numeros/${N.n}.pdf`, 'Descargar el PDF', 'blanco') : ''}</div>` + masCEER();
-  const asunto = `Resumen semanal #${N.n}: ${N.semana}`;
-  return { asunto, html: marco({ asunto, producto: 'Resumen semanal', volanta: `<span style="color:${C.CIAN3}">/</span> ${e(N.semana)}`, titulo: `Resumen semanal #${N.n}`, bajada: '', preheader: (N.destacados || []).map((d) => `${d.r}: ${d.v}`).join(' · '), cuerpo, aviso: AVISO }),
-    texto: `${N.titulo}, ${N.semana}\n\n${(N.destacados || []).map((d) => `${d.r}: ${d.v} (${d.c || ''})`).join('\n')}\n\nLeelo completo: ${RESUMEN}#${N.n}\n\nDarte de baja: {{BAJA}}` };
+    (N.ipceer ? sec('IPCEER', G.ipceer, 'IPCEER semanal: alimentos y bebidas en GBA', N.ipceer.texto) : '') +
+    (N.mercados ? sec('Riesgo país', G.riesgo, 'Riesgo país', N.mercados.textoRiesgo) : '') +
+    (G.isceer && N.isceer ? sec('ISCEER', G.isceer, 'Salarios registrados e inflación', N.isceer.texto) : '') +
+    (indec.length ? titulo2('Datos del INDEC de la semana') + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff;border:1px solid ${C.LINEA}">${indec.map((b, i) => `<tr><td style="padding:10px 14px;${i ? `border-top:1px solid ${C.LINEA};` : ''}font-family:${SANS};font-size:14px;color:${C.TINTA}">${e(b.titulo)}</td><td align="right" style="padding:10px 14px;${i ? `border-top:1px solid ${C.LINEA};` : ''}font-family:${MONO};font-weight:700;font-size:16px;color:${C.TINTA};white-space:nowrap">${e(b.cifra)}</td></tr>`).join('')}</table>` : '') +
+    `<div style="margin-top:22px">${boton(`${RESUMEN}#${N.n}`, 'Leer la entrega completa')}${N.pdf ? boton(`${RESUMEN}numeros/${N.n}.pdf`, 'Descargar el PDF', 'blanco') : ''}</div>` + masCEER();
+  const tit = titular(N.titular || ''), fecha = `${dmc(N.desde)} al ${dmc(N.hasta)}`;
+  const asunto = `Resumen semanal #${N.n}${tit ? ': ' + tit : ''}`;
+  return { asunto, html: marco({ asunto, producto: `Resumen semanal #${N.n}`, fecha, titulo: tit || `Resumen semanal #${N.n}`, bajada: bajadaSemanal(N), preheader: bajadaSemanal(N), cuerpo, aviso: AVISO }),
+    texto: `Resumen semanal #${N.n}, ${fecha}\n${tit}\n\n${(N.destacados || []).map((d) => `${d.r}: ${d.v} (${d.c || ''})`).join('\n')}\n\nLeelo completo: ${RESUMEN}#${N.n}\n\nDarte de baja: {{BAJA}}` };
+}
+
+/* invitación para entrar a la página del resumen (los invitados se suscriben al entrar) */
+export function mailInvitacion(N, nombre) {
+  const asunto = 'Te invitamos al Resumen semanal del CEER';
+  const cuerpo = parrafo(`${nombre ? 'Hola, ' + nombre + '. ' : ''}Armamos el Resumen semanal del CEER: los datos de la economía de cada semana en una sola página, con gráficos, el informe en PDF y el monitor económico para seguir cada serie.`) +
+    parrafo('Entrá con tu mail y tu nombre: quedás suscripto y te llega cada viernes.') +
+    (N ? destacados(N.destacados || []) : '') +
+    `<div style="margin-top:18px">${boton(RESUMEN, 'Entrar al resumen')}</div>` + masCEER();
+  return { asunto, html: marco({ asunto, producto: 'Resumen semanal', fecha: N ? `${dmc(N.desde)} al ${dmc(N.hasta)}` : '', titulo: 'Los datos de la semana, en un solo lugar', bajada: '', cuerpo, aviso: 'Te llega porque alguien del CEER te invitó. Si no entrás, no te va a llegar nada más.' }),
+    texto: `${asunto}\n\nEntrá con tu mail y tu nombre: ${RESUMEN}` };
 }
 
 /* especial: armado a mano en /suscriptores */
 export function mailEspecial({ asunto, volanta, titulo, bajada, texto, imagen, boton: b, enlace }) {
   const cuerpo = (imagen ? grafico(imagen, titulo) : '') + String(texto || '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).map(parrafo).join('') +
     (b && enlace ? `<div style="margin-top:12px">${boton(e(enlace), e(b))}</div>` : '') + masCEER();
-  return { asunto, html: marco({ asunto, producto: 'Resumen del CEER', volanta: volanta ? `<span style="color:${C.CIAN3}">/</span> ${e(volanta)}` : '', titulo, bajada, cuerpo, aviso: AVISO }),
+  return { asunto, html: marco({ asunto, producto: 'CEER', volanta: volanta ? `<span style="color:${C.CIAN3}">/</span> ${e(volanta)}` : '', titulo, bajada, cuerpo, aviso: AVISO }),
     texto: `${titulo}\n\n${texto || ''}${enlace ? `\n\n${enlace}` : ''}\n\nDarte de baja: {{BAJA}}` };
 }
 
-function mailConfirmacion(enlace) {
-  const asunto = 'Confirmá tu suscripción al resumen del CEER';
-  const cuerpo = parrafo('Para empezar a recibir el resumen semanal y los envíos especiales del CEER, confirmá que este mail es tuyo.') +
-    `<div style="margin:8px 0 12px">${boton(enlace, 'Confirmar la suscripción')}</div>` +
-    `<p style="font-family:${SANS};font-size:13px;line-height:19px;color:${C.GRIS};margin:0">Si no te anotaste vos, ignorá este mail: sin confirmar no te llega nada.</p>`;
-  return { asunto, html: marco({ asunto, producto: 'Resumen semanal', titulo: 'Confirmá tu suscripción', bajada: '', cuerpo, aviso: 'Centro de Estudios Económicos Renovación.' }), texto: `Confirmá tu suscripción al resumen del CEER: ${enlace}` };
+function mailAlta(baja, nombre) {
+  const asunto = 'Te suscribiste al Resumen semanal del CEER';
+  const cuerpo = parrafo(`${nombre ? 'Hola, ' + nombre + '. ' : ''}Se suscribieron con este mail al Resumen semanal del CEER: te va a llegar cada viernes, junto con los envíos especiales.`) +
+    `<div style="margin:8px 0 12px">${boton(RESUMEN, 'Entrar al resumen')}</div>` +
+    `<p style="font-family:${SANS};font-size:14px;line-height:21px;color:${C.GRIS};margin:12px 0 0">¿No fuiste vos? <a href="${baja}" style="color:${C.AZUL}">Desuscribite</a>.</p>`;
+  return { asunto, html: marco({ asunto, producto: 'Resumen semanal', titulo: 'Ya estás suscripto', bajada: '', cuerpo, aviso: 'Centro de Estudios Económicos Renovación.' }), texto: `${asunto}. ¿No fuiste vos? Desuscribite: ${baja}` };
 }
 
 /* enlaces firmados de cada suscriptor */
@@ -129,15 +169,13 @@ export async function correrNewsletter(env, h) {
   if (dias > 3) return;
   const cs = `semanal|${N.n}`;
   if (!(await env.DB.prepare('SELECT 1 FROM news_envios WHERE clave = ?').bind(cs).first())) {
-    await env.DB.prepare('INSERT INTO news_envios (clave, creado) VALUES (?, ?)').bind(cs, Date.now()).run();
-    const n = await encolarNewsletter(env, mailSemanal(N, await graficoIpceer(N.n)), cs);
-    await env.DB.prepare('UPDATE news_envios SET destinatarios = ? WHERE clave = ?').bind(n, cs).run();
+    /* la entrega no sale sola: queda por autorizar y le llega un aviso a Tadeo */
+    await env.DB.prepare("INSERT INTO news_envios (clave, creado, estado, detalle) VALUES (?, ?, 'por autorizar', ?)").bind(cs, Date.now(), N.semana).run();
+    const asunto = `Entrega #${N.n} del resumen lista para revisar`;
+    await encolar(env, [{ para: 'tadeobessega@gmail.com', asunto, tipo: 'alerta', ref: cs, texto: `${asunto}: ${ORIGEN}/suscriptores`,
+      html: marco({ asunto, producto: `Resumen semanal #${N.n}`, fecha: `${dmc(N.desde)} al ${dmc(N.hasta)}`, titulo: 'Lista para revisar', bajada: 'La entrega no sale a los suscriptores hasta que la autorices en el panel.',
+        cuerpo: destacados(N.destacados || []) + `<div style="margin-top:18px">${boton(ORIGEN + '/suscriptores', 'Revisar y autorizar')}${N.pdf ? boton(`${RESUMEN}numeros/${N.n}.pdf`, 'Ver el PDF', 'blanco') : ''}</div>`, aviso: 'Aviso del panel de miembros del CEER.' }) }]);
   }
-}
-/* gráfico del IPCEER del número (lo genera la acción del resumen); si no está, el mail sale sin gráfico */
-async function graficoIpceer(n) {
-  const url = `${RESUMEN}numeros/${n}-ipceer.png`;
-  try { const r = await fetch(url, { method: 'HEAD' }); return r.ok ? url : null; } catch { return null; }
 }
 
 /* ---------------- páginas públicas ---------------- */
@@ -202,20 +240,24 @@ export function rutasNewsletter(h) {
     if (!validoMail(email)) return json(request, { ok: false, error: 'Revisá el mail.' }, 400);
     if (!nombre) return json(request, { ok: false, error: 'Contanos tu nombre.' }, 400);
     if (f.get('acepto') !== 'si') return json(request, { ok: false, error: 'Tenés que aceptar recibir el resumen.' }, 400);
-    const ahora = Date.now();
+    const ahora = Date.now(), corto = nombre.split(' ')[0];
     const ya = await env.DB.prepare('SELECT * FROM news_suscriptores WHERE email = ?').bind(email).first();
-    if (ya && ya.estado === 'activo') return json(request, { ok: true, nombre: ya.nombre.split(' ')[0], mensaje: 'Ya estabas suscripto.' });
-    if (ya && ya.estado === 'pendiente' && ya.pedido && ahora - ya.pedido < 10 * 60e3) return json(request, { ok: true, nombre: nombre.split(' ')[0], pendiente: true, mensaje: 'Ya te mandamos el mail para confirmar.' });
+    if (ya && ya.estado === 'activo') {
+      if (nombre !== ya.nombre) await env.DB.prepare('UPDATE news_suscriptores SET nombre = ? WHERE email = ?').bind(nombre, email).run();
+      return json(request, { ok: true, nombre: corto });
+    }
     const hoy0 = Date.parse(isoD(ahoraBA()) + 'T03:00:00Z');
-    const conf = await env.DB.prepare("SELECT COUNT(*) AS n FROM mail_cola WHERE tipo = 'confirmacion' AND creado >= ?").bind(hoy0).first();
-    if (conf.n >= MAX_CONFIRMACIONES_DIA) return json(request, { ok: false, error: 'Hoy recibimos muchas suscripciones. Probá mañana.' }, 429);
-    await env.DB.prepare(`INSERT INTO news_suscriptores (email, nombre, estado, creado, pedido, consentimiento, ip, origen) VALUES (?, ?, 'pendiente', ?, ?, ?, ?, ?)
-      ON CONFLICT(email) DO UPDATE SET nombre = excluded.nombre, estado = 'pendiente', pedido = excluded.pedido, consentimiento = excluded.consentimiento, ip = excluded.ip, origen = excluded.origen, baja = NULL`)
-      .bind(email, nombre, ahora, ahora, CONSENTIMIENTO, ip, o || '').run();
-    const L = await enlaces(env, email), m = mailConfirmacion(L.CONF);
-    await encolar(env, [{ para: email, asunto: m.asunto, html: m.html, texto: m.texto, tipo: 'confirmacion', ref: 'alta' }]);
-    try { await drenar(env, 2); } catch {}
-    return json(request, { ok: true, nombre: nombre.split(' ')[0], pendiente: true, mensaje: 'Te mandamos un mail para confirmar la suscripción.' });
+    const avisos = await env.DB.prepare("SELECT COUNT(*) AS n FROM mail_cola WHERE tipo = 'confirmacion' AND creado >= ?").bind(hoy0).first();
+    await env.DB.prepare(`INSERT INTO news_suscriptores (email, nombre, estado, creado, confirmado, pedido, consentimiento, ip, origen) VALUES (?, ?, 'activo', ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(email) DO UPDATE SET nombre = excluded.nombre, estado = 'activo', confirmado = excluded.confirmado, pedido = excluded.pedido, consentimiento = excluded.consentimiento, ip = excluded.ip, origen = excluded.origen, baja = NULL`)
+      .bind(email, nombre, ahora, ahora, ahora, CONSENTIMIENTO, ip, o || '').run();
+    /* aviso de alta (no hace falta confirmar): con "¿No fuiste vos? Desuscribite" */
+    if (avisos.n < MAX_CONFIRMACIONES_DIA) {
+      const L = await enlaces(env, email), m = mailAlta(L.BAJA, corto);
+      await encolar(env, [{ para: email, asunto: m.asunto, html: m.html, texto: m.texto, tipo: 'confirmacion', ref: 'alta' }]);
+      try { await drenar(env, 2); } catch {}
+    }
+    return json(request, { ok: true, nombre: corto });
   }
 
   /* baja desde la página del resumen */
@@ -270,7 +312,7 @@ export function rutasNewsletter(h) {
     const { u, respuesta } = await exigir(request, env, { admin: true });
     if (respuesta) return respuesta;
     await tablasNews(env);
-    let msj = '', vista = '';
+    let msj = '', vista = '', vistaN = 0;
     const especial = (f) => ({ asunto: String(f.get('asunto') || '').trim().slice(0, 200), volanta: String(f.get('volanta') || '').trim().slice(0, 120), titulo: String(f.get('titulo') || '').trim().slice(0, 140),
       bajada: String(f.get('bajada') || '').trim().slice(0, 400), texto: String(f.get('texto') || '').slice(0, 8000), imagen: /^https:\/\/\S+\.png$/i.test(String(f.get('imagen') || '').trim()) ? String(f.get('imagen')).trim() : '',
       boton: String(f.get('boton') || '').trim().slice(0, 60), enlace: /^https:\/\//.test(String(f.get('enlace') || '').trim()) ? String(f.get('enlace')).trim() : '' });
@@ -279,16 +321,31 @@ export function rutasNewsletter(h) {
       const f = await request.formData(), acc = f.get('accion');
       try {
         if (acc === 'quitar') { await env.DB.prepare('DELETE FROM news_suscriptores WHERE email = ?').bind(String(f.get('email'))).run(); msj = ok('Quitado.'); }
-        else if (acc === 'prueba') {
-          const I = await indice(h, env), para = String(f.get('para') || 'tadeobessega@gmail.com').trim().toLowerCase();
-          const N = await numero(h, env, I[0].n), m = mailSemanal(N, await graficoIpceer(N.n)), L = await enlaces(env, para);
-          await enviarYa(env, { para, asunto: '[Prueba] ' + m.asunto, html: completar(m.html, L), texto: completar(m.texto, L) }, 'newsletter');
-          msj = ok(`Prueba del semanal #${N.n} enviada a ${para}.`);
-        } else if (acc === 'reenviar') {
-          const I = await indice(h, env), N = await numero(h, env, I[0].n), clave = `semanal|${N.n}|manual|${Date.now()}`;
-          const n = await encolarNewsletter(env, mailSemanal(N, await graficoIpceer(N.n)), clave);
-          await env.DB.prepare('INSERT INTO news_envios (clave, creado, destinatarios) VALUES (?, ?, ?)').bind(clave, Date.now(), n).run();
-          msj = ok(`El #${N.n} quedó en la cola para ${n} suscriptores.`);
+        else if (acc === 'prueba' || acc === 'vista-semanal') {
+          const n = +f.get('n'), para = String(f.get('para') || 'tadeobessega@gmail.com').trim().toLowerCase();
+          const N = await numero(h, env, n), m = mailSemanal(N, await graficos(n));
+          if (acc === 'vista-semanal') { vista = m.html.replace(/\{\{BAJA\}\}/g, '#'); vistaN = n; }
+          else { const L = await enlaces(env, para); await enviarYa(env, { para, asunto: '[Prueba] ' + m.asunto, html: completar(m.html, L), texto: completar(m.texto, L) }, 'newsletter'); msj = ok(`Prueba de la entrega #${n} enviada a ${para}.`); }
+        } else if (acc === 'autorizar') {
+          const n = +f.get('n'), clave = `semanal|${n}`;
+          if (f.get('confirmo') !== 'si') msj = error('Marcá la casilla para confirmar el envío.');
+          else {
+            const ya = await env.DB.prepare('SELECT estado FROM news_envios WHERE clave = ?').bind(clave).first();
+            if (ya && ya.estado === 'enviado') msj = error(`La entrega #${n} ya se mandó.`);
+            else {
+              const N = await numero(h, env, n), cant = await encolarNewsletter(env, mailSemanal(N, await graficos(n)), clave);
+              await env.DB.prepare(`INSERT INTO news_envios (clave, creado, destinatarios, estado, detalle) VALUES (?, ?, ?, 'enviado', ?)
+                ON CONFLICT(clave) DO UPDATE SET destinatarios = excluded.destinatarios, estado = 'enviado', detalle = excluded.detalle`).bind(clave, Date.now(), cant, `autorizó ${u.nombre}`).run();
+              msj = ok(`Entrega #${n} autorizada: quedó en la cola para ${cant} suscriptores.`);
+            }
+          }
+        } else if (acc === 'invitar') {
+          const lista = [...new Set(String(f.get('mails') || '').toLowerCase().split(/[\s,;]+/).filter(validoMail))];
+          if (!lista.length) msj = error('No hay mails válidos.');
+          else { const I = await indice(h, env), N = I.length ? await numero(h, env, I[0].n) : null, m = mailInvitacion(N, '');
+            await encolar(env, lista.map((para) => ({ para, asunto: m.asunto, html: m.html, texto: m.texto, tipo: 'confirmacion', ref: 'invitacion' })));
+            try { await drenar(env, Math.min(lista.length, 10)); } catch {}
+            msj = ok(`Invitación en la cola para ${lista.length} ${lista.length === 1 ? 'persona' : 'personas'}.`); }
         } else if (['esp-vista', 'esp-prueba', 'esp-enviar'].includes(acc)) {
           borrador = especial(f);
           if (!borrador.asunto || !borrador.titulo) msj = error('Faltan el asunto o el título.');
@@ -308,14 +365,27 @@ export function rutasNewsletter(h) {
     const cupo = await hayCupo(env, 'newsletter');
     const fecha = (ms) => ms ? new Date(ms - 3 * 3600e3).toISOString().slice(0, 10) : '';
     const v = (k) => esc(borrador[k] || '');
+    let ENT = []; try { ENT = (await indice(h, env)).slice(0, 6); } catch {}
+    const EN = Object.fromEntries(E.map((x) => [x.clave, x]));
     const cuerpo = `<h1>Suscriptores del resumen</h1>
-    <p class="bajada">Una sola suscripción: el resumen semanal (sale solo cuando se publica el número) y los envíos especiales que se arman acá. La gente se anota al entrar a la página del resumen y confirma por mail.</p>${msj}
-    <section><h2>Resumen</h2><div class="tabla"><table><tr><th>Activos</th><th>Sin confirmar</th><th>De baja</th><th>Cupo de hoy</th></tr>
-      <tr><td class="num">${cnt('activo')}</td><td class="num">${cnt('pendiente')}</td><td class="num">${cnt('baja')}</td><td class="num">${Math.max(0, cupo)}</td></tr></table></div>
+    <p class="bajada">Una sola suscripción: el resumen semanal (cada entrega sale cuando la autorizás) y los envíos especiales que se arman acá. La gente se suscribe al entrar a la página del resumen con su mail y su nombre.</p>${msj}
+    <section><h2>Resumen</h2><div class="tabla"><table><tr><th>Suscriptos</th><th>De baja</th><th>Cupo de hoy</th></tr>
+      <tr><td class="num">${cnt('activo')}</td><td class="num">${cnt('baja')}</td><td class="num">${Math.max(0, cupo)}</td></tr></table></div>
       <p class="texto" style="margin-top:12px">El newsletter sale desde el Gmail del CEER (unos 95 mails por día). Con más suscriptores que cupo, el resto sale al día siguiente; para ampliar, sumá otra cuenta de Gmail con uso "newsletter" en <a href="/mailing">Mails</a>.</p></section>
-    <section><h2>Resumen semanal</h2><div class="caja"><form method="post" action="/suscriptores" class="form fila"><input type="hidden" name="accion" value="prueba">
-      <label>Enviar el último número de prueba a<input name="para" type="email" value="tadeobessega@gmail.com"></label><div class="botones"><button class="boton" type="submit">Enviar prueba</button></div></form>
-      <form method="post" action="/suscriptores" style="margin-top:12px"><input type="hidden" name="accion" value="reenviar"><button class="boton chico gris" type="submit">Mandar ahora el último número a todos</button></form></div></section>
+    <section><h2>Entregas del resumen semanal</h2>
+      <p class="texto">Ninguna entrega sale sola: cuando la acción publica una nueva te llega un aviso, la revisás acá (PDF, página y mail) y la autorizás.</p>
+      ${ENT.map((x) => { const st = EN[`semanal|${x.n}`]; const enviada = st && st.estado === 'enviado';
+        return `<div class="caja" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline"><b class="mono">#${x.n} del ${dmc(x.desde)} al ${dmc(x.hasta)}</b><span class="ayuda">${enviada ? `Enviada a ${st.destinatarios} (${esc(st.detalle || '')}), ${fecha(st.creado)}` : st ? 'Por autorizar' : 'Sin enviar'}</span></div>
+        <p class="texto" style="margin:10px 0"><a href="${RESUMEN}numeros/${x.n}.pdf" target="_blank" rel="noopener">PDF</a> · <a href="${RESUMEN}#${x.n}" target="_blank" rel="noopener">Página</a></p>
+        <div class="acciones" style="justify-content:flex-start;flex-wrap:wrap;gap:8px">
+          <form method="post" action="/suscriptores"><input type="hidden" name="accion" value="vista-semanal"><input type="hidden" name="n" value="${x.n}"><button class="boton chico gris" type="submit">Ver el mail</button></form>
+          <form method="post" action="/suscriptores"><input type="hidden" name="accion" value="prueba"><input type="hidden" name="n" value="${x.n}"><button class="boton chico gris" type="submit">Enviarme una prueba</button></form>
+          ${enviada ? '' : `<form method="post" action="/suscriptores" style="display:flex;gap:8px;align-items:center"><input type="hidden" name="accion" value="autorizar"><input type="hidden" name="n" value="${x.n}"><label class="ayuda" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="confirmo" value="si"> confirmo</label><button class="boton chico" type="submit">Autorizar y enviar a ${cnt('activo')}</button></form>`}
+        </div>${vistaN === x.n ? `<iframe title="Mail de la entrega" style="width:100%;height:1100px;border:1px solid var(--n200);margin-top:14px;background:#fff" srcdoc="${esc(vista)}"></iframe>` : ''}</div>`; }).join('') || '<p class="texto">Todavía no hay entregas.</p>'}
+    </section>
+    <section><h2>Invitar</h2><div class="caja"><form method="post" action="/suscriptores" class="form"><input type="hidden" name="accion" value="invitar">
+      <label>Mails <span class="ayuda">(uno por línea o separados por comas: les llega una invitación para entrar al resumen, donde se suscriben)</span><textarea name="mails" rows="4"></textarea></label>
+      <div class="botones"><button class="boton" type="submit">Mandar invitaciones</button></div></form></div></section>
     <section><h2>Envío especial</h2><div class="caja"><form method="post" action="/suscriptores" class="form">
       <label>Asunto<input name="asunto" value="${v('asunto')}" required></label>
       <label>Volanta <span class="ayuda">(opcional: fuente, fecha o tipo de envío)</span><input name="volanta" value="${v('volanta')}"></label>
@@ -327,14 +397,23 @@ export function rutasNewsletter(h) {
       <label>Prueba a<input name="para" type="email" value="tadeobessega@gmail.com"></label>
       <label class="check"><input type="checkbox" name="confirmo" value="si"> Confirmo el envío a todos los suscriptores activos</label>
       <div class="botones"><button class="boton gris" type="submit" name="accion" value="esp-vista">Vista previa</button><button class="boton gris" type="submit" name="accion" value="esp-prueba">Enviar prueba</button><button class="boton" type="submit" name="accion" value="esp-enviar">Enviar a todos</button></div></form>
-      ${vista ? `<iframe title="Vista previa" style="width:100%;height:900px;border:1px solid var(--n200);margin-top:16px;background:#fff" srcdoc="${esc(vista)}"></iframe>` : ''}</div></section>
+      ${vista && !vistaN ? `<iframe title="Vista previa" style="width:100%;height:900px;border:1px solid var(--n200);margin-top:16px;background:#fff" srcdoc="${esc(vista)}"></iframe>` : ''}</div></section>
     <section><h2>Envíos</h2><div class="tabla"><table><tr><th>Envío</th><th>Fecha</th><th class="num">Destinatarios</th></tr>
       ${E.map((x) => `<tr><td>${esc(x.clave.split('|').slice(0, 2).join(' '))}${x.detalle ? ` <span class="ayuda">${esc(x.detalle)}</span>` : ''}</td><td class="mono">${fecha(x.creado)}</td><td class="num">${x.destinatarios}</td></tr>`).join('') || '<tr><td colspan="3">Todavía no salió ninguno.</td></tr>'}</table></div></section>
     <section><h2>Lista</h2><div class="tabla"><table><tr><th>Mail</th><th>Nombre</th><th>Estado</th><th>Alta</th><th></th></tr>
-      ${S.map((x) => `<tr${x.estado === 'activo' ? '' : ' class="inactiva"'}><td class="mono">${esc(x.email)}</td><td>${esc(x.nombre)}</td><td>${esc({ activo: 'Activo', pendiente: 'Sin confirmar', baja: 'De baja' }[x.estado])}</td><td class="mono">${fecha(x.confirmado || x.creado)}</td>
+      ${S.map((x) => `<tr${x.estado === 'activo' ? '' : ' class="inactiva"'}><td class="mono">${esc(x.email)}</td><td>${esc(x.nombre)}</td><td>${esc({ activo: 'Suscripto', pendiente: 'Suscripto', baja: 'De baja' }[x.estado])}</td><td class="mono">${fecha(x.confirmado || x.creado)}</td>
         <td><form method="post" action="/suscriptores"><input type="hidden" name="accion" value="quitar"><input type="hidden" name="email" value="${esc(x.email)}"><button class="link" type="submit">Borrar</button></form></td></tr>`).join('') || '<tr><td colspan="5">Todavía no hay suscriptores.</td></tr>'}</table></div></section>`;
     return pagina({ titulo: 'Suscriptores', u, activa: '/mailing', cuerpo });
   }
 
+  /* aviso en el inicio del panel (solo administradores): entregas por autorizar */
+  async function bloqueEntregas(env, u) {
+    if (!u || u.rol !== 'admin') return '';
+    await tablasNews(env);
+    const { results } = await env.DB.prepare("SELECT clave, detalle FROM news_envios WHERE estado = 'por autorizar' ORDER BY creado DESC").all();
+    if (!results.length) return '';
+    return `<section><h2>Resumen semanal por autorizar</h2><div class="caja">${results.map((x) => `<p class="texto">Entrega #${esc(x.clave.split('|')[1])} (${esc(x.detalle || '')}) lista para revisar.</p>`).join('')}<a class="boton" href="/suscriptores">Revisar y autorizar</a></div></section>`;
+  }
+  rutasNewsletter.bloqueEntregas = bloqueEntregas;
   return { '/newsletter/entrar': entrar, '/newsletter/alta': alta, '/newsletter/salir': salir, '/newsletter/confirmar': confirmar, '/newsletter/baja': baja, '/newsletter/preferencias': preferencias, '/suscriptores': suscriptores };
 }

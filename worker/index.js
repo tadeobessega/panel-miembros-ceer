@@ -274,6 +274,7 @@ async function panel(request, env) {
   const cuerpo = `
     <h1>Panel de miembros del CEER</h1>
     <p class="bajada">Accesos a los sitios, tableros, herramientas y archivos del centro.</p>
+    ${await rutasNewsletter.bloqueEntregas(env, u)}
     ${await MAILING.bloqueInicio(env)}
     ${(await MAILING.miMail(env, u)) ? '' : `<p class="msj">Registrá tu mail en <a href="/perfil">tu perfil</a> para recibir las alertas del calendario de publicaciones.</p>`}
     ${secciones.length ? secciones.map((s) => `
