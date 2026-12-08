@@ -101,3 +101,4 @@ corre `npm run datos` allá.
   (cuota de una cuenta personal: 100 destinatarios por día). La URL y la clave se cargan en `/mailing` y quedan en la base
   (`mail_config`). Alternativa: secreto `RESEND_API_KEY` (y `MAIL_DESDE`) en el Worker.
 - Las tablas se crean solas; también están en `worker/schema.sql`.
+- Instalado el 8/12/2026: proyecto "Mails panel CEER" en script.google.com (cuenta tadeobessega@gmail.com), implementado como app web con acceso "Cualquiera" y protegido por la clave; la URL y la clave ya están en `mail_config`.
