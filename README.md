@@ -30,6 +30,8 @@ contraseña.
 | `/clave` | Cambiar la contraseña propia |
 | `/intercambio-comercial-provincial/` | Página de exportaciones por provincia (OPEX 2002-2025) |
 | `/licitaciones` | Licitaciones del Tesoro: cargar el rollover que informa Finanzas (se guarda en `datos/licitaciones-manual.json` de publicaciones-ceer) |
+| `/mailing` | Solo administradores: mails del calendario de publicaciones (destinatarios, pruebas, salida, confirmaciones) |
+| `/publicado`, `/baja` | Enlaces firmados de los mails: confirmar que se publicó un indicador y darse de baja (sin sesión) |
 | `/admin` | Solo administradores: crear cuentas, restablecer claves, activar o desactivar, editar accesos |
 | `/salir` | Cierra la sesión |
 
@@ -74,3 +76,28 @@ Cada 5 minutos el Worker lee `datos/indec-estado.json` y `datos/licitaciones-est
 Si ya pasó la hora de `proxima` (16:01 del día de un dato del INDEC; 15:05 del día de una licitación del Tesoro) y la
 acción correspondiente (`datos-indec.yml` o `datos-licitaciones.yml`) no está corriendo, la dispara. Para cargar el rollover
 desde `/licitaciones`, el token necesita permiso de escritura de contenido en `publicaciones-ceer`.
+
+## Mails del calendario de publicaciones
+
+`worker/mailing.js`. Manda por mail el calendario de publicaciones del CEER y del INDEC (también BCRA y Finanzas), solo
+de los indicadores que tienen pestaña en la página de publicaciones y de las difusiones propias del CEER. El calendario
+lo lee de `datos/calendario.json` del repo `publicaciones-ceer`, que arma `herramientas/calendario.js` cada vez que se
+corre `npm run datos` allá.
+
+| Mail | Hora (Buenos Aires) | Qué trae |
+|---|---|---|
+| Aviso del día anterior | 16:00 | Lo que sale al día siguiente |
+| Aviso del mismo día | 12:00 | Lo que sale ese día |
+| ¿Ya publicaron? | 16:30 | Lo del día, con un botón por indicador para confirmar |
+| Recordatorio | 18:00 | Solo lo que nadie confirmó; si está todo confirmado no sale |
+| Semana por delante | lunes 8:00 | Lunes a domingo |
+
+- Lo corre el cron de cada 5 minutos. Cada mail sale una vez (tabla `mail_envios`) y solo dentro de las dos horas
+  siguientes a su horario; si falla el envío a todos, se reintenta en la corrida siguiente. Un día sin publicaciones no sale nada.
+- La confirmación es por día e indicador y vale para todos (tabla `mail_publicado`). El botón del mail abre una página
+  del panel que pide un clic más, para que los revisores de enlaces del correo no lo marquen solos.
+- La lista se edita en `/mailing`; arranca con tadeobessega@gmail.com. Cada mail trae un enlace para darse de baja.
+- Salida: un web app de Google Apps Script (`mailing/apps-script.gs`) que manda desde el Gmail de Tadeo
+  (cuota de una cuenta personal: 100 destinatarios por día). La URL y la clave se cargan en `/mailing` y quedan en la base
+  (`mail_config`). Alternativa: secreto `RESEND_API_KEY` (y `MAIL_DESDE`) en el Worker.
+- Las tablas se crean solas; también están en `worker/schema.sql`.

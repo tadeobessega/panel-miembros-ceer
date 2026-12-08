@@ -1,9 +1,13 @@
 /* Panel de miembros del CEER (Cloudflare Worker + D1).
    Todo se arma en el servidor: sin sesión válida no sale ningún enlace.
    Rutas: /login, /salir, / (accesos), /perfil (GitHub), /clave (cambiar clave), /admin (miembros y accesos),
-   /intercambio-comercial-provincial (página servida desde public/, solo con sesión). */
+   /intercambio-comercial-provincial (página servida desde public/, solo con sesión),
+   /mailing (mails del calendario de publicaciones, ver worker/mailing.js). */
 
 import { usuarioGitHub, darAcceso, quitarAcceso, estadoBackups, chequeoToken, DUENO } from './github.js';
+import { rutasMailing, correrMailing } from './mailing.js';
+
+const ORIGEN = 'https://panel-miembros-ceer.tadeobessega.workers.dev';
 
 const SESION_DIAS = 30;
 const ITER = 100000;
@@ -127,6 +131,8 @@ export default {
     nombreToken(env);
     if (!env.GITHUB_TOKEN) return;
     const cadaCinco = event.cron !== '17 * * * *';
+    /* cada 5 minutos: mails del calendario de publicaciones (worker/mailing.js) */
+    if (cadaCinco) { try { await correrMailing(env, ayudasMailing(), ORIGEN); } catch (e) { console.log('Mailing:', e.message); } }
     /* cada 5 minutos: dispara la actualización de los datos del INDEC si hay una publicación esperando */
     if (cadaCinco) { try { await dispararIndec(env); } catch (e) { console.log('INDEC:', e.message); } }
     /* los que quedaron sin acceso porque faltaba el token se revisan primero, y también en la corrida de cada 5 minutos */
@@ -171,6 +177,11 @@ const RUTAS = {
   '/estado-github': async (request, env) => new Response(JSON.stringify(await chequeoToken(env), null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } }),
   '/favicon.ico': async () => new Response(null, { status: 204 })
 };
+
+/* mails del calendario: /mailing (admin), /mailing/vista, /publicado y /baja (enlaces firmados de los mails) */
+/* envueltas en funciones: ok, error y redirigir se definen más abajo */
+const ayudasMailing = () => ({ exigir: (...a) => exigir(...a), pagina: (...a) => pagina(...a), esc: (t) => esc(t), ok: (t) => ok(t), error: (t) => error(t), redirigir: (...a) => redirigir(...a), leerRepo: (...a) => leerRepo(...a) });
+Object.assign(RUTAS, rutasMailing(ayudasMailing()));
 
 /* ---------------- sesión ---------------- */
 async function sesion(request, env) {
@@ -557,6 +568,7 @@ function pagina({ titulo, u = null, activa = '', cuerpo }, status = 200) {
   const nav = u ? `<nav>
       <a href="/"${activa === '/' ? ' class="activa"' : ''}>Accesos</a>
       <a href="/licitaciones"${activa === '/licitaciones' ? ' class="activa"' : ''}>Licitaciones</a>
+      ${u.rol === 'admin' ? `<a href="/mailing"${activa === '/mailing' ? ' class="activa"' : ''}>Mails</a>` : ''}
       ${u.rol === 'admin' ? `<a href="/admin"${activa === '/admin' ? ' class="activa"' : ''}>Administración</a>` : ''}
       <a href="/perfil" class="${activa === '/perfil' ? 'activa' : ''}" title="Tu perfil: GitHub y contraseña">${esc(u.nombre.split(' ')[0])}</a>
       <form method="post" action="/salir"><button type="submit">Salir</button></form>

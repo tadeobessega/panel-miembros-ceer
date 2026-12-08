@@ -31,3 +31,8 @@ CREATE TABLE IF NOT EXISTS accesos (
   estado      TEXT NOT NULL DEFAULT 'activo', -- 'activo' | 'pendiente'
   orden       INTEGER NOT NULL DEFAULT 0
 );
+-- Mails del calendario de publicaciones (worker/mailing.js; el Worker también las crea solo si faltan)
+CREATE TABLE IF NOT EXISTS mail_destinatarios (email TEXT PRIMARY KEY, nombre TEXT NOT NULL DEFAULT '', activo INTEGER NOT NULL DEFAULT 1, creado TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+CREATE TABLE IF NOT EXISTS mail_config (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);  -- URL y clave del web app de Apps Script, secreto de los enlaces
+CREATE TABLE IF NOT EXISTS mail_envios (clave TEXT PRIMARY KEY, enviado INTEGER NOT NULL, destinatarios INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL DEFAULT ''); -- tipo|fecha: cada mail sale una vez
+CREATE TABLE IF NOT EXISTS mail_publicado (unidad TEXT PRIMARY KEY, quien TEXT NOT NULL, cuando INTEGER NOT NULL); -- fecha|indicador confirmado como publicado
