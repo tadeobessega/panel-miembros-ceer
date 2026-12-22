@@ -24,6 +24,8 @@ async function tablas(env) {
     env.DB.prepare(`INSERT OR IGNORE INTO trafico_vis (dia, sitio, h) SELECT dia, ${nueva}, h FROM trafico_vis WHERE sitio IN (${viejas})`),
     env.DB.prepare(`INSERT INTO trafico_origen (dia, sitio, origen, n) SELECT dia, ${nueva}, origen, SUM(n) FROM trafico_origen WHERE sitio IN (${viejas}) GROUP BY dia, origen ON CONFLICT(dia, sitio, origen) DO UPDATE SET n = n + excluded.n`),
     env.DB.prepare(`INSERT INTO trafico_pais (dia, sitio, pais, n) SELECT dia, ${nueva}, pais, SUM(n) FROM trafico_pais WHERE sitio IN (${viejas}) GROUP BY dia, pais ON CONFLICT(dia, sitio, pais) DO UPDATE SET n = n + excluded.n`),
+    /* las tarjetas de accesos que apuntaban a la dirección anterior del sitio */
+    env.DB.prepare("UPDATE accesos SET url = replace(url, '//estudiosrenovacion.tadeobessega.workers.dev', '//estudiosrenovacion.com.ar') WHERE url LIKE '%//estudiosrenovacion.tadeobessega.workers.dev%'"),
     ...['trafico', 'trafico_vis', 'trafico_origen', 'trafico_pais'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE sitio IN (${viejas})`))
   ]);
   listas = true;
