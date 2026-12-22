@@ -152,3 +152,6 @@ avisa cada vista a `/v`. Se guarda agregado por día: vistas por sitio y página
 irreversible que se borra a los 40 días), de dónde llegan y país. Se ve en `/trafico` (solo administradores).
 Páginas con el contador: el panel, el resumen, el bot de publicaciones, el sitio de Estudios Renovación (https://estudiosrenovacion.com.ar, con el monitor; lo contado en las direcciones anteriores se suma ahí)
 y las demás que tengan el `<script defer src=".../v.js">` en su HTML.
+
+En `/trafico` se puede ver todo junto o elegir uno o varios sitios (`?sitio=...`, repetible) o informes (`?tipo=informes`).
+Cada informe se cuenta por su página propia (`/pages/informe?id=...`) desde el 22/12/2026; antes el contador no guardaba el id.
