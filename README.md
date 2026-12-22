@@ -32,6 +32,7 @@ contraseña.
 | `/mailing` | Solo administradores: mails del calendario de publicaciones (destinatarios, pruebas, salida, confirmaciones) |
 | `/publicaciones` | Lleva al calendario del bot de publicaciones, donde se responde si se publicó cada indicador |
 | `/calendario/respuestas` | Lo usa el calendario del bot (solo ese origen, con la sesión del panel): lee y guarda las respuestas |
+| `/publicar/pedido` | Lo usa el botón Publicar del bot (solo ese origen, solo administradores): guarda el pedido y dispara la tarea de Claude |
 | `/estado-publicaciones.json` | Público, sin nombres: estado de cada publicación; lo lee el calendario de publicaciones-ceer |
 | `/publicado`, `/baja` | Enlaces firmados de los mails: confirmar que se publicó un indicador y darse de baja (sin sesión) |
 | `/admin` | Solo administradores: crear cuentas, restablecer claves, activar o desactivar, editar accesos |
@@ -78,6 +79,14 @@ Cada 5 minutos el Worker lee `datos/indec-estado.json` y `datos/licitaciones-est
 Si ya pasó la hora de `proxima` (16:01 del día de un dato del INDEC; 15:05 del día de una licitación del Tesoro) y la
 acción correspondiente (`datos-indec.yml` o `datos-licitaciones.yml`) no está corriendo, la dispara. El rollover también se lee
 solo, en esa misma acción (`herramientas/rollover.js` de publicaciones-ceer): no se carga a mano.
+
+## Botón Publicar del bot de publicaciones
+
+`worker/publicar.js`. El botón de cada hilo manda acá los tuits elegidos, el tema y la bajada. El Worker guarda el pedido en
+`datos/pedidos/<id>.json` de `publicaciones-ceer` y dispara la tarea programada de Claude "Publicar pedido del bot", que
+corrobora el dato con la fuente y publica en X e Instagram desde el Chrome de la ThinkPad. Hace falta el secreto
+`CLAUDE_PUBLICAR_TOKEN` (Settings, Variables and Secrets): el token del disparador por API de esa tarea, que se genera en
+claude.ai/code/routines. Sin él, el pedido queda guardado y la página dice cómo arrancarlo a mano.
 
 ## Mails del calendario de publicaciones
 

@@ -5,6 +5,7 @@
    /mailing (mails del calendario de publicaciones, ver worker/mailing.js).
    El inicio trae SOLO los accesos: nada de avisos ni pendientes. Lo que se publicó o no se responde en el calendario del bot. */
 
+import { rutasPublicar } from './publicar.js';
 import { usuarioGitHub, darAcceso, quitarAcceso, estadoBackups, chequeoToken, DUENO } from './github.js';
 import { rutasMailing, correrMailing, CALENDARIO } from './mailing.js';
 import { rutasNewsletter, correrNewsletter } from './newsletter.js';
@@ -70,7 +71,8 @@ export default {
       if (url.pathname === '/v') return await registrarVista(request, env);
       /* el alta del newsletter llega desde la página del resumen (otro origen): la ruta controla el origen */
       /* respuestas de publicado o no publicado: llegan desde el calendario del bot (otro origen, controlado en la ruta) */
-      if (url.pathname === '/calendario/respuestas') return await RUTAS[url.pathname](request, env, url);
+      /* pedidos del botón "Publicar" del bot: mismo caso */
+      if (url.pathname === '/calendario/respuestas' || url.pathname === '/publicar/pedido') return await RUTAS[url.pathname](request, env, url);
       if (request.method === 'POST' && !['/newsletter/alta', '/newsletter/entrar', '/newsletter/salir'].includes(url.pathname) && !mismoOrigen(request, url)) return texto('Origen no permitido', 403);
       const pag = PAGINAS.find((x) => url.pathname === x || url.pathname.startsWith(x + '/'));
       if (pag) return await paginaInterna(request, env, url, pag);
@@ -147,7 +149,7 @@ const RUTAS = {
 /* envueltas en funciones: ok, error y redirigir se definen más abajo */
 const ayudasMailing = () => ({ exigir: (...a) => exigir(...a), pagina: (...a) => pagina(...a), esc: (t) => esc(t), ok: (t) => ok(t), error: (t) => error(t), redirigir: (...a) => redirigir(...a), leerRepo: (...a) => leerRepo(...a) });
 const MAILING = rutasMailing(ayudasMailing());
-Object.assign(RUTAS, MAILING.rutas, rutasNewsletter(ayudasMailing()), rutasTrafico(ayudasMailing()));
+Object.assign(RUTAS, MAILING.rutas, rutasNewsletter(ayudasMailing()), rutasTrafico(ayudasMailing()), rutasPublicar(ayudasMailing()));
 
 /* ---------------- sesión ---------------- */
 async function sesion(request, env) {
@@ -169,10 +171,10 @@ async function exigir(request, env, { admin = false, permitirCambio = false } = 
 }
 
 /* ---------------- rutas ---------------- */
-/* a dónde se vuelve después de ingresar: solo al inicio o al calendario del bot */
-const destino = (v) => (v === 'calendario' ? CALENDARIO : '/');
+/* a dónde se vuelve después de ingresar: solo al inicio, al bot o a su calendario */
+const destino = (v) => (v === 'calendario' ? CALENDARIO : v === 'bot' ? CALENDARIO.split('#')[0] : '/');
 async function login(request, env, url) {
-  const volver = url.searchParams.get('volver') === 'calendario' ? 'calendario' : '';
+  const volver = ['calendario', 'bot'].includes(url.searchParams.get('volver')) ? url.searchParams.get('volver') : '';
   if (request.method === 'GET') {
     if (await sesion(request, env)) return redirigir(destino(volver));
     return pagina({ titulo: 'Ingresar', cuerpo: formLogin('', '', volver) });
