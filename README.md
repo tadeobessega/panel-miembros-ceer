@@ -25,13 +25,13 @@ contraseña.
 | Ruta | Qué hace |
 |---|---|
 | `/login` | Ingreso |
-| `/` | Accesos |
+| `/` | Accesos. Van SOLO los accesos: ni avisos, ni pendientes, ni cargas |
 | `/perfil` | Usuario de GitHub de cada miembro y acceso a la contraseña |
 | `/clave` | Cambiar la contraseña propia |
 | `/intercambio-comercial-provincial/` | Página de exportaciones por provincia (OPEX 2002-2025) |
-| `/licitaciones` | Licitaciones del Tesoro: cargar el rollover que informa Finanzas (se guarda en `datos/licitaciones-manual.json` de publicaciones-ceer) |
 | `/mailing` | Solo administradores: mails del calendario de publicaciones (destinatarios, pruebas, salida, confirmaciones) |
-| `/publicaciones` | Seguimiento de lo publicado: responder si se publicó cada indicador del calendario (desde las 16 del día), historial y publicaciones perdidas |
+| `/publicaciones` | Lleva al calendario del bot de publicaciones, donde se responde si se publicó cada indicador |
+| `/calendario/respuestas` | Lo usa el calendario del bot (solo ese origen, con la sesión del panel): lee y guarda las respuestas |
 | `/estado-publicaciones.json` | Público, sin nombres: estado de cada publicación; lo lee el calendario de publicaciones-ceer |
 | `/publicado`, `/baja` | Enlaces firmados de los mails: confirmar que se publicó un indicador y darse de baja (sin sesión) |
 | `/admin` | Solo administradores: crear cuentas, restablecer claves, activar o desactivar, editar accesos |
@@ -76,8 +76,8 @@ OPEX 2002-2025 (el CSV de 85 MB no está en el repo).
 
 Cada 5 minutos el Worker lee `datos/indec-estado.json` y `datos/licitaciones-estado.json` del repo `publicaciones-ceer`.
 Si ya pasó la hora de `proxima` (16:01 del día de un dato del INDEC; 15:05 del día de una licitación del Tesoro) y la
-acción correspondiente (`datos-indec.yml` o `datos-licitaciones.yml`) no está corriendo, la dispara. Para cargar el rollover
-desde `/licitaciones`, el token necesita permiso de escritura de contenido en `publicaciones-ceer`.
+acción correspondiente (`datos-indec.yml` o `datos-licitaciones.yml`) no está corriendo, la dispara. El rollover también se lee
+solo, en esa misma acción (`herramientas/rollover.js` de publicaciones-ceer): no se carga a mano.
 
 ## Mails del calendario de publicaciones
 
@@ -96,9 +96,9 @@ corre `npm run datos` allá.
 
 - Lo corre el cron de cada 5 minutos. Cada mail sale una vez (tabla `mail_envios`) y solo dentro de las dos horas
   siguientes a su horario; si falla el envío a todos, se reintenta en la corrida siguiente. Un día sin publicaciones no sale nada.
-- La respuesta es por día e indicador ("se publicó" o "no se publicó") y vale para todos (tabla `mail_publicado`). Se responde desde el mail, desde el inicio del panel (que muestra lo pendiente a partir de las 16) o desde `/publicaciones`. Lo que no se publicó o quedó sin respuesta es una publicación perdida: se ve en el calendario de la página de publicaciones, que lee `/estado-publicaciones.json`. El seguimiento empieza el 8 de diciembre de 2026. El botón del mail abre una página
+- La respuesta es por día e indicador ("se publicó" o "no se publicó") y vale para todos (tabla `mail_publicado`). Se responde desde el mail o desde el calendario del bot de publicaciones (con la sesión del panel). Lo que no se publicó o quedó sin respuesta es una publicación perdida: se ve en el calendario de la página de publicaciones, que lee `/estado-publicaciones.json`. El seguimiento empieza el 8 de diciembre de 2026. El botón del mail abre una página
   del panel que pide un clic más, para que los revisores de enlaces del correo no lo marquen solos.
-- Cada miembro registra su mail en `/perfil` y queda en la lista (el inicio del panel se lo recuerda a quien no lo cargó). Los administradores también la editan en `/mailing`. Cada mail trae un enlace para darse de baja.
+- Cada miembro registra su mail en `/perfil` y queda en la lista. Los administradores también la editan en `/mailing`. Cada mail trae un enlace para darse de baja.
 - Salida: un web app de Google Apps Script (`mailing/apps-script.gs`) que manda desde el Gmail de Tadeo
   (cuota de una cuenta personal: 100 destinatarios por día). La URL y la clave se cargan en `/mailing` y quedan en la base
   (`mail_config`). Alternativa: secreto `RESEND_API_KEY` (y `MAIL_DESDE`) en el Worker.
@@ -115,7 +115,7 @@ Desuscribite". La baja se hace desde cualquier mail, desde el "Botón de desuscr
 (`/newsletter/salir`). Esas rutas aceptan POST solo desde la página del resumen y tienen tope por IP.
 
 - Entregas semanales: NO salen solas. Cuando la acción del resumen publica una entrega nueva, a Tadeo le llega un aviso y la
-  entrega queda "por autorizar" en `/suscriptores` (y en el inicio del panel para los administradores): ahí se ven el PDF,
+  entrega queda "por autorizar" en `/suscriptores` (enlace en `/mailing`): ahí se ven el PDF,
   la página y el mail, se manda una prueba y se autoriza el envío.
 - El mail de la entrega: cabecera con "Resumen semanal #N" y la semana, el titular como título y una bajada armada con los
   datos; los cuatro datos destacados; los gráficos del IPCEER y del riesgo país (y del ISCEER si hay dato nuevo), con el
@@ -150,5 +150,5 @@ Necesita que el token de GitHub tenga permiso de escritura en `estudiosrenovacio
 `worker/trafico.js`. Cada página del CEER carga `https://panel-miembros-ceer.tadeobessega.workers.dev/v.js` (sin cookies), que
 avisa cada vista a `/v`. Se guarda agregado por día: vistas por sitio y página, visitantes únicos por día (con un resumen
 irreversible que se borra a los 40 días), de dónde llegan y país. Se ve en `/trafico` (solo administradores).
-Páginas con el contador: el panel, el resumen, el bot de publicaciones, el sitio de Estudios Renovación (con el monitor)
+Páginas con el contador: el panel, el resumen, el bot de publicaciones, el sitio de Estudios Renovación (https://estudiosrenovacion.com.ar, con el monitor; lo contado en las direcciones anteriores se suma ahí)
 y las demás que tengan el `<script defer src=".../v.js">` en su HTML.

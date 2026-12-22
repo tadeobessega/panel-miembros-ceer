@@ -18,7 +18,7 @@ import { ORIGEN, ahoraBA, isoD, e, C, MONO, SANS, marco, boton, firmar, firmaOk,
 
 const PUB = 'https://publicaciones-ceer.tadeobessega.workers.dev';
 const RESUMEN = 'https://resumen-ceer.tadeobessega.workers.dev/'; // página pública del resumen (Worker propio, sin enlaces al bot)
-const MONITOR = 'https://estudiosrenovacion.tadeobessega.workers.dev/pages/monitor/'; // página provisoria del sitio (estudiosrenovacion.com está caído)
+const MONITOR = 'https://estudiosrenovacion.com.ar/pages/monitor/';
 const ORIGENES_ALTA = ['https://resumen-ceer.tadeobessega.workers.dev', PUB];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MAX_CONFIRMACIONES_DIA = 60; // tope de mails de confirmación por día (frena abusos del formulario)
@@ -411,13 +411,5 @@ export function rutasNewsletter(h) {
   }
 
   /* aviso en el inicio del panel (solo administradores): entregas por autorizar */
-  async function bloqueEntregas(env, u) {
-    if (!u || u.rol !== 'admin') return '';
-    await tablasNews(env);
-    const { results } = await env.DB.prepare("SELECT clave, detalle FROM news_envios WHERE estado = 'por autorizar' ORDER BY creado DESC").all();
-    if (!results.length) return '';
-    return `<section><h2>Resumen semanal por autorizar</h2><div class="caja">${results.map((x) => `<p class="texto">Entrega #${esc(x.clave.split('|')[1])} (${esc(x.detalle || '')}) lista para revisar.</p>`).join('')}<a class="boton" href="/suscriptores">Revisar y autorizar</a></div></section>`;
-  }
-  rutasNewsletter.bloqueEntregas = bloqueEntregas;
   return { '/newsletter/entrar': entrar, '/newsletter/alta': alta, '/newsletter/salir': salir, '/newsletter/confirmar': confirmar, '/newsletter/baja': baja, '/newsletter/preferencias': preferencias, '/suscriptores': suscriptores };
 }

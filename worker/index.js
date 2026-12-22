@@ -2,10 +2,11 @@
    Todo se arma en el servidor: sin sesión válida no sale ningún enlace.
    Rutas: /login, /salir, / (accesos), /perfil (GitHub), /clave (cambiar clave), /admin (miembros y accesos),
    /intercambio-comercial-provincial (página servida desde public/, solo con sesión),
-   /mailing (mails del calendario de publicaciones, ver worker/mailing.js). */
+   /mailing (mails del calendario de publicaciones, ver worker/mailing.js).
+   El inicio trae SOLO los accesos: nada de avisos ni pendientes. Lo que se publicó o no se responde en el calendario del bot. */
 
 import { usuarioGitHub, darAcceso, quitarAcceso, estadoBackups, chequeoToken, DUENO } from './github.js';
-import { rutasMailing, correrMailing } from './mailing.js';
+import { rutasMailing, correrMailing, CALENDARIO } from './mailing.js';
 import { rutasNewsletter, correrNewsletter } from './newsletter.js';
 import { drenar } from './correo.js';
 import { puenteMonitor } from './puente-monitor.js';
@@ -46,10 +47,6 @@ async function dispararSiToca(env, archivo, accion, nombre) {
   console.log(`${nombre}: acción disparada`, d.status);
 }
 
-/* Licitaciones del Tesoro: el rollover lo informa Finanzas (no está en la página de resultados). Se carga acá y se
-   guarda en datos/licitaciones-manual.json del repo publicaciones-ceer; el push hace que la página se actualice sola. */
-const MANUAL_LIC = 'datos/licitaciones-manual.json';
-const b64 = (t) => { const b = new TextEncoder().encode(t); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); };
 const deB64 = (t) => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
 async function leerRepo(env, archivo) {
   const r = await fetch(`https://api.github.com/repos/${REPO_PUB}/contents/${archivo}?ref=main`, { headers: ghHeaders(env) });
@@ -57,60 +54,6 @@ async function leerRepo(env, archivo) {
   const j = await r.json();
   return { sha: j.sha, texto: j.content ? deB64(j.content) : null, url: j.download_url };
 }
-async function licitaciones(request, env) {
-  const { u, respuesta } = await exigir(request, env);
-  if (respuesta) return respuesta;
-  let msj = '';
-  if (!env.GITHUB_TOKEN) msj = error('Falta configurar el token de GitHub del panel.');
-  else if (request.method === 'POST') {
-    const f = await request.formData();
-    const fecha = String(f.get('fecha') || ''), v = Number(String(f.get('rollover') || '').replace(/\./g, '').replace(',', '.')), fuente = String(f.get('fuente') || '').trim().slice(0, 140) || 'Secretaría de Finanzas';
-    const borrar = f.get('borrar') === '1';
-    if (!/^\d{4}-\d\d-\d\d$/.test(fecha)) msj = error('Elegí la licitación.');
-    else if (!borrar && !(v > 0 && v < 1000)) msj = error('El rollover tiene que ser un porcentaje, por ejemplo 104,87.');
-    else {
-      for (let intento = 0; intento < 3; intento++) {
-        const a = await leerRepo(env, MANUAL_LIC);
-        const d = a && a.texto ? JSON.parse(a.texto) : {};
-        if (borrar) delete d[fecha]; else d[fecha] = { rollover: Math.round(v * 100) / 100, fuente, cargado: `${u.nombre} (${new Date().toISOString().slice(0, 10)})` };
-        const orden = Object.fromEntries(Object.keys(d).sort().map((k) => [k, d[k]]));
-        const r = await fetch(`https://api.github.com/repos/${REPO_PUB}/contents/${MANUAL_LIC}`, { method: 'PUT', headers: ghHeaders(env),
-          body: JSON.stringify({ message: `Licitación del ${fecha}: ${borrar ? 'se borra el rollover' : 'rollover ' + String(v).replace('.', ',') + '%'} (cargado por ${u.nombre} en el panel)`, content: b64(JSON.stringify(orden, null, 2) + '\n'), ...(a ? { sha: a.sha } : {}) }) });
-        if (r.ok) { msj = ok(borrar ? 'Rollover borrado.' : 'Guardado. La página de publicaciones se actualiza sola en uno o dos minutos.'); break; }
-        if (r.status !== 409 || intento === 2) { msj = error(`GitHub no aceptó el cambio (${r.status}). Revisá que el token tenga permiso de escritura en ${REPO_PUB}.`); break; }
-      }
-    }
-  }
-  let lic = [], manual = {};
-  try { const a = await leerRepo(env, 'datos/licitaciones.json'); if (a) { const t = a.texto || await (await fetch(a.url)).text(); lic = JSON.parse(t).licitaciones || []; } } catch (e) { console.log('licitaciones:', e.message); }
-  try { const a = await leerRepo(env, MANUAL_LIC); if (a && a.texto) manual = JSON.parse(a.texto); } catch (e) {}
-  const fechaC = (f) => `${+f.slice(8)}/${+f.slice(5, 7)}/${f.slice(0, 4)}`, bill = (v) => (v / 1e6).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const ultimas = lic.slice(-12).reverse();
-  const sinCargar = ultimas.find((l) => !manual[l.fecha]);
-  const cuerpo = `
-    <h1>Licitaciones del Tesoro</h1>
-    <p class="bajada">El resultado de cada licitación se lee solo de la Secretaría de Finanzas. El rollover no está en esa página: cargalo acá cuando Finanzas lo informe (lo publica en X junto con el resultado) y la pestaña de licitaciones de la página de publicaciones se actualiza sola.</p>
-    ${msj}
-    <section><h2>Cargar el rollover</h2>
-      <div class="caja">
-        <form method="post" action="/licitaciones" class="form fila">
-          <label>Licitación<select name="fecha">${ultimas.map((l) => `<option value="${l.fecha}"${sinCargar && l.fecha === sinCargar.fecha ? ' selected' : ''}>${fechaC(l.fecha)}${manual[l.fecha] ? ' (cargado)' : ''}</option>`).join('')}</select></label>
-          <label>Rollover (%)<input name="rollover" inputmode="decimal" placeholder="104,87" required></label>
-          <label>Fuente<input name="fuente" value="Secretaría de Finanzas"></label>
-          <div class="botones"><button class="boton" type="submit">Guardar</button></div>
-        </form>
-      </div>
-    </section>
-    <section><h2>Últimas licitaciones</h2>
-      <div class="tabla"><table><tr><th>Licitación</th><th>Adjudicado (billones)</th><th>Rollover</th><th>Vida promedio (días)</th><th></th></tr>
-      ${ultimas.map((l) => `<tr><td>${fechaC(l.fecha)}</td><td>${bill(l.adjudicado)}</td><td>${manual[l.fecha] ? esc(String(manual[l.fecha].rollover).replace('.', ',') + '%') + ` <span class="ayuda">${esc(manual[l.fecha].fuente || '')}</span>` : 'sin cargar'}</td><td>${Math.round(l.vida)}</td>
-        <td>${manual[l.fecha] ? `<form method="post" action="/licitaciones"><input type="hidden" name="fecha" value="${l.fecha}"><input type="hidden" name="borrar" value="1"><button class="boton chico" type="submit">Borrar</button></form>` : ''}</td></tr>`).join('') || '<tr><td colspan="5">Todavía no hay datos.</td></tr>'}
-      </table></div>
-      <p class="texto"><a href="https://publicaciones-ceer.tadeobessega.workers.dev/#licitaciones" target="_blank" rel="noopener">Ver la pestaña de licitaciones ↗</a></p>
-    </section>`;
-  return pagina({ titulo: 'Licitaciones', u, activa: '/licitaciones', cuerpo });
-}
-
 export default {
   async fetch(request, env) {
     nombreToken(env);
@@ -126,6 +69,8 @@ export default {
       if (url.pathname === '/v.js') return await scriptTrafico();
       if (url.pathname === '/v') return await registrarVista(request, env);
       /* el alta del newsletter llega desde la página del resumen (otro origen): la ruta controla el origen */
+      /* respuestas de publicado o no publicado: llegan desde el calendario del bot (otro origen, controlado en la ruta) */
+      if (url.pathname === '/calendario/respuestas') return await RUTAS[url.pathname](request, env, url);
       if (request.method === 'POST' && !['/newsletter/alta', '/newsletter/entrar', '/newsletter/salir'].includes(url.pathname) && !mismoOrigen(request, url)) return texto('Origen no permitido', 403);
       const pag = PAGINAS.find((x) => url.pathname === x || url.pathname.startsWith(x + '/'));
       if (pag) return await paginaInterna(request, env, url, pag);
@@ -194,7 +139,6 @@ const RUTAS = {
   '/clave': clave,
   '/perfil': perfil,
   '/admin': admin,
-  '/licitaciones': licitaciones,
   '/estado-github': async (request, env) => new Response(JSON.stringify(await chequeoToken(env), null, 1), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } }),
   '/favicon.ico': async () => new Response(null, { status: 204 })
 };
@@ -225,10 +169,13 @@ async function exigir(request, env, { admin = false, permitirCambio = false } = 
 }
 
 /* ---------------- rutas ---------------- */
-async function login(request, env) {
+/* a dónde se vuelve después de ingresar: solo al inicio o al calendario del bot */
+const destino = (v) => (v === 'calendario' ? CALENDARIO : '/');
+async function login(request, env, url) {
+  const volver = url.searchParams.get('volver') === 'calendario' ? 'calendario' : '';
   if (request.method === 'GET') {
-    if (await sesion(request, env)) return redirigir('/');
-    return pagina({ titulo: 'Ingresar', cuerpo: formLogin() });
+    if (await sesion(request, env)) return redirigir(destino(volver));
+    return pagina({ titulo: 'Ingresar', cuerpo: formLogin('', '', volver) });
   }
   const f = await request.formData();
   const usuario = String(f.get('usuario') || '').trim().toLowerCase();
@@ -236,7 +183,7 @@ async function login(request, env) {
   const u = await env.DB.prepare('SELECT * FROM usuarios WHERE usuario = ?').bind(usuario).first();
   const ahora = Date.now();
   if (u && u.bloqueo_hasta > ahora) {
-    return pagina({ titulo: 'Ingresar', cuerpo: formLogin(usuario, `Demasiados intentos. Probá de nuevo en ${BLOQUEO_MIN} minutos.`) }, 429);
+    return pagina({ titulo: 'Ingresar', cuerpo: formLogin(usuario, `Demasiados intentos. Probá de nuevo en ${BLOQUEO_MIN} minutos.`, volver) }, 429);
   }
   const okClave = u && u.activo && safeEqual(await pbkdf2(claveIng, u.sal), u.hash);
   if (!okClave) {
@@ -245,7 +192,7 @@ async function login(request, env) {
       await env.DB.prepare('UPDATE usuarios SET fallos = ?, bloqueo_hasta = ? WHERE usuario = ?')
         .bind(fallos >= MAX_FALLOS ? 0 : fallos, fallos >= MAX_FALLOS ? ahora + BLOQUEO_MIN * 60000 : 0, usuario).run();
     }
-    return pagina({ titulo: 'Ingresar', cuerpo: formLogin(usuario, 'Usuario o contraseña incorrectos.') }, 401);
+    return pagina({ titulo: 'Ingresar', cuerpo: formLogin(usuario, 'Usuario o contraseña incorrectos.', volver) }, 401);
   }
   const token = hexAleatorio(32);
   await env.DB.batch([
@@ -254,7 +201,7 @@ async function login(request, env) {
       .bind(await sha256(token), u.usuario, ahora + SESION_DIAS * 864e5),
     env.DB.prepare('UPDATE usuarios SET fallos = 0, bloqueo_hasta = 0 WHERE usuario = ?').bind(u.usuario)
   ]);
-  return redirigir(u.debe_cambiar ? '/clave' : '/', {
+  return redirigir(u.debe_cambiar ? '/clave' : destino(volver), {
     'set-cookie': `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESION_DIAS * 86400}`
   });
 }
@@ -278,9 +225,6 @@ async function panel(request, env) {
   const cuerpo = `
     <h1>Panel de miembros del CEER</h1>
     <p class="bajada">Accesos a los sitios, tableros, herramientas y archivos del centro.</p>
-    ${await rutasNewsletter.bloqueEntregas(env, u)}
-    ${await MAILING.bloqueInicio(env)}
-    ${(await MAILING.miMail(env, u)) ? '' : `<p class="msj">Registrá tu mail en <a href="/perfil">tu perfil</a> para recibir las alertas del calendario de publicaciones.</p>`}
     ${secciones.length ? secciones.map((s) => `
       <section><h2>${esc(s.nombre)}</h2><div class="accesos">${s.accesos.map(tarjetaAcceso).join('')}</div></section>`).join('')
       : aviso('Todavía no hay accesos', u.rol === 'admin' ? 'Cargalos desde Administración.' : 'Pronto van a aparecer acá.')}`;
@@ -498,11 +442,11 @@ function tarjetaAcceso(a) {
     <div class="pie-acceso"><span class="destino">${esc(host(a.url))}</span>${repo}</div></div>`;
 }
 
-function formLogin(usuario = '', err = '') {
+function formLogin(usuario = '', err = '', volver = '') {
   return `<div class="caja angosta">
     <h1 class="chico espacio">Iniciar sesión</h1>
     ${err ? `<p class="msj error">${esc(err)}</p>` : ''}
-    <form method="post" action="/login" class="form">
+    <form method="post" action="/login${volver ? `?volver=${volver}` : ''}" class="form">
       <label>Usuario<input name="usuario" autocomplete="username" autocapitalize="none" required value="${esc(usuario)}"></label>
       <label>Contraseña<input name="clave" type="password" autocomplete="current-password" required></label>
       <button class="boton" type="submit">Ingresar</button>
@@ -605,8 +549,6 @@ const FAVICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www
 function pagina({ titulo, u = null, activa = '', cuerpo }, status = 200) {
   const nav = u ? `<nav>
       <a href="/"${activa === '/' ? ' class="activa"' : ''}>Accesos</a>
-      <a href="/publicaciones"${activa === '/publicaciones' ? ' class="activa"' : ''}>Publicaciones</a>
-      <a href="/licitaciones"${activa === '/licitaciones' ? ' class="activa"' : ''}>Licitaciones</a>
       ${u.rol === 'admin' ? `<a href="/mailing"${activa === '/mailing' ? ' class="activa"' : ''}>Mails</a>` : ''}
       ${u.rol === 'admin' ? `<a href="/trafico"${activa === '/trafico' ? ' class="activa"' : ''}>Tráfico</a>` : ''}
       ${u.rol === 'admin' ? `<a href="/admin"${activa === '/admin' ? ' class="activa"' : ''}>Administración</a>` : ''}
@@ -635,7 +577,7 @@ function pagina({ titulo, u = null, activa = '', cuerpo }, status = 200) {
   <div class="firma"><span class="logo">${LOGO}</span><span>Centro de Estudios Económicos Renovación</span></div>
   <div class="links"><a class="mono" href="https://x.com/ceerenovacion" target="_blank" rel="noopener">@ceerenovacion</a>
     <a class="mono" href="mailto:ceerenovacion@gmail.com">ceerenovacion@gmail.com</a>
-    <a href="https://estudiosrenovacion.com" target="_blank" rel="noopener">estudiosrenovacion.com</a></div>
+    <a href="https://estudiosrenovacion.com.ar" target="_blank" rel="noopener">estudiosrenovacion.com.ar</a></div>
 </div></footer>
 <script defer src="https://panel-miembros-ceer.tadeobessega.workers.dev/v.js"></script></body></html>`;
   return new Response(html, {

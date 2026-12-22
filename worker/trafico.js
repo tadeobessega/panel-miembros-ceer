@@ -17,6 +17,15 @@ async function tablas(env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS trafico_origen (dia TEXT NOT NULL, sitio TEXT NOT NULL, origen TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dia, sitio, origen))'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS trafico_pais (dia TEXT NOT NULL, sitio TEXT NOT NULL, pais TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dia, sitio, pais))')
   ]);
+  /* pasa lo contado en direcciones anteriores a la vigente (una sola vez: después no queda nada que pasar) */
+  const viejas = Object.keys(ANTERIORES).map((x) => `'${x}'`).join(','), nueva = "'estudiosrenovacion.com.ar'";
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO trafico (dia, sitio, ruta, vistas) SELECT dia, ${nueva}, ruta, SUM(vistas) FROM trafico WHERE sitio IN (${viejas}) GROUP BY dia, ruta ON CONFLICT(dia, sitio, ruta) DO UPDATE SET vistas = vistas + excluded.vistas`),
+    env.DB.prepare(`INSERT OR IGNORE INTO trafico_vis (dia, sitio, h) SELECT dia, ${nueva}, h FROM trafico_vis WHERE sitio IN (${viejas})`),
+    env.DB.prepare(`INSERT INTO trafico_origen (dia, sitio, origen, n) SELECT dia, ${nueva}, origen, SUM(n) FROM trafico_origen WHERE sitio IN (${viejas}) GROUP BY dia, origen ON CONFLICT(dia, sitio, origen) DO UPDATE SET n = n + excluded.n`),
+    env.DB.prepare(`INSERT INTO trafico_pais (dia, sitio, pais, n) SELECT dia, ${nueva}, pais, SUM(n) FROM trafico_pais WHERE sitio IN (${viejas}) GROUP BY dia, pais ON CONFLICT(dia, sitio, pais) DO UPDATE SET n = n + excluded.n`),
+    ...['trafico', 'trafico_vis', 'trafico_origen', 'trafico_pais'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE sitio IN (${viejas})`))
+  ]);
   listas = true;
 }
 
@@ -25,14 +34,14 @@ export const SITIOS = {
   'panel-miembros-ceer.tadeobessega.workers.dev': 'Panel de miembros',
   'resumen-ceer.tadeobessega.workers.dev': 'Resumen semanal',
   'publicaciones-ceer.tadeobessega.workers.dev': 'Bot de publicaciones',
-  'estudiosrenovacion.tadeobessega.workers.dev': 'Sitio de Estudios Renovación',
-  'estudiosrenovacion.com': 'Sitio de Estudios Renovación (dominio)',
-  'www.estudiosrenovacion.com': 'Sitio de Estudios Renovación (dominio)',
+  'estudiosrenovacion.com.ar': 'Sitio de Estudios Renovación',
   'ipceer.tadeobessega.workers.dev': 'IPCEER',
   'nowcast-salarios-ceer.bcceer.workers.dev': 'ISCEER',
   'ceer-presupuesto-caba.tadeobessega.workers.dev': 'Presupuesto CABA 2027',
   'portadas-reels.tadeobessega.workers.dev': 'Generador de portadas'
 };
+/* direcciones anteriores del mismo sitio: sus vistas se suman a la vigente */
+const ANTERIORES = { 'estudiosrenovacion.tadeobessega.workers.dev': 'estudiosrenovacion.com.ar', 'estudiosrenovacion.com': 'estudiosrenovacion.com.ar', 'www.estudiosrenovacion.com': 'estudiosrenovacion.com.ar', 'www.estudiosrenovacion.com.ar': 'estudiosrenovacion.com.ar' };
 const permitido = (h) => !!SITIOS[h] || /\.(tadeobessega|bcceer)\.workers\.dev$/.test(h);
 
 /* script que cargan las páginas */
@@ -47,13 +56,13 @@ export async function registrarVista(request, env) {
   if (request.method !== 'POST') return new Response(null, { status: 204 });
   try {
     const d = JSON.parse(await request.text());
-    const sitio = String(d.s || '').toLowerCase().slice(0, 100);
+    const host = String(d.s || '').toLowerCase().slice(0, 100), sitio = ANTERIORES[host] || host;
     if (!permitido(sitio)) return new Response(null, { status: 204 });
     const ua = request.headers.get('user-agent') || '';
     if (/bot|crawl|spider|preview|monitor|curl|python|headless/i.test(ua)) return new Response(null, { status: 204 });
     const ruta = String(d.p || '/').replace(/[?].*$/, '').slice(0, 120) || '/';
     let origen = '(directo)';
-    try { if (d.r) { const h = new URL(String(d.r)).hostname.replace(/^www\./, ''); origen = h === sitio.replace(/^www\./, '') ? '(interno)' : h.slice(0, 80); } } catch {}
+    try { if (d.r) { const h = new URL(String(d.r)).hostname.replace(/^www\./, ''); origen = (ANTERIORES[h] || h) === sitio ? '(interno)' : h.slice(0, 80); } } catch {}
     const pais = (request.cf && request.cf.country) || request.headers.get('cf-ipcountry') || '??';
     const dia = isoD(ahoraBA());
     const ip = request.headers.get('cf-connecting-ip') || '';
