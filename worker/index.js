@@ -121,7 +121,7 @@ export default {
 };
 
 /* Páginas del CEER que se publican dentro del panel (archivos en public/<ruta>/index.html). */
-const PAGINAS = ['/intercambio-comercial-provincial'];
+const PAGINAS = ['/intercambio-comercial-provincial', '/anticipos-actividad'];
 
 async function paginaInterna(request, env, url, pag) {
   const { respuesta } = await exigir(request, env);

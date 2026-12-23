@@ -1,0 +1,31 @@
+# Anticipos de actividad de las consultoras: busca datos nuevos y los guarda en public/anticipos-actividad/datos.json.
+# Solo a pedido (Actions, Run workflow). Cada push a main publica el panel.
+name: Anticipos de actividad
+on:
+  workflow_dispatch:
+    inputs:
+      probar:
+        description: 'Solo mostrar lo que encontró, sin guardar'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  leer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: sudo apt-get install -y -qq poppler-utils >/dev/null
+      - run: node herramientas/anticipos-actividad.js --test
+      - run: node herramientas/anticipos-actividad.js ${{ inputs.probar && '--probar' || '' }}
+      - if: ${{ !inputs.probar }}
+        run: |
+          if git diff --quiet -- public/anticipos-actividad/datos.json; then echo "Sin datos nuevos."; exit 0; fi
+          git config user.name "Anticipos de actividad (automático)"
+          git config user.email "ceerenovacion@gmail.com"
+          git commit -qam "Anticipos de actividad: dato nuevo"
+          git pull -q --rebase && git push

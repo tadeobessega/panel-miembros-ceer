@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Anticipos de actividad · CEER</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' fill='%23f6f7f9'/><path fill='%232840a5' d='M223.4 351.2Q174.3 351.2 147.5 327Q120.6 302.8 120.6 257.4Q120.6 213.2 145.1 188.7Q169.6 164.2 214.9 164.2Q242.8 164.2 262.8 175.1Q282.8 186 291.1 205.8L257.8 232.4Q250.3 220.6 238.8 214.3Q227.4 207.9 213.6 207.9Q192 207.9 179.8 220.3Q167.7 232.7 167.7 255.7Q167.7 281 183.2 294.2Q198.8 307.5 227.5 307.5Q239.8 307.5 251.9 306.3Q264.1 305.1 275.6 303.1L280.4 346.1Q266.6 349.2 252 350.2Q237.4 351.2 223.4 351.2Z'/><rect fill='%23d6810c' x='303' y='312.1' width='88.4' height='35.7'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@fontsource/cascadia-code@5.3.0/index.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@fontsource/cascadia-code@5.3.0/700.css" rel="stylesheet">
+<style>
+:root{--azul:#2840a5;--ambar:#d6810c;--n50:#f6f7f9;--n200:#dfe1e5;--n400:#9c9ea5;--n600:#5d6069;--tinta:#171a24;--mono:"Cascadia Code",ui-monospace,monospace;--sans:Inter,system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--n50);color:var(--tinta);font:16px/1.5 var(--sans)}
+.c{width:100%;max-width:1120px;margin:0 auto;padding:0 32px}
+header{background:#fff;border-bottom:1px solid var(--n200)}
+header .c{height:64px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.marca{display:flex;align-items:baseline;gap:14px}
+.logo{display:block;width:102px;height:24px;color:var(--azul);--cursor:#d6810c}
+.marca i{align-self:center;width:1px;height:24px;background:var(--n200)}
+.marca b{font-weight:600;font-size:20px;line-height:1}
+header a{font-size:14px;color:var(--n600)}
+main{flex:1 0 auto;padding:48px 0 64px}
+h1{margin:0 0 12px;font:700 40px/48px var(--mono);letter-spacing:-.01em}
+.baj{margin:0 0 24px;font-size:18px;line-height:28px;color:var(--n600)}
+.barra{position:sticky;top:0;z-index:2;background:var(--n50);padding:12px 0;margin-bottom:12px}
+.seg{display:inline-flex;border:1px solid var(--n200);background:#fff}
+.seg button{font:500 14px var(--sans);border:0;background:none;padding:9px 16px;cursor:pointer;color:var(--n600)}
+.seg button[aria-pressed=true]{background:var(--azul);color:#fff}
+.t{background:#fff;padding:24px;margin:0 0 16px}
+.t:last-child{margin-bottom:0}
+.t h2,summary{margin:0;font:700 20px/26px var(--mono)}
+.t p{margin:4px 0 20px;font-size:14px;color:var(--n600)}
+.cab{display:flex;justify-content:space-between;gap:8px 16px;align-items:flex-start;flex-wrap:wrap}
+.cab>div{flex:1 1 300px}
+select{font:500 14px var(--sans);padding:8px 10px;border:1px solid var(--n200);background:#fff;color:var(--tinta)}
+svg{display:block}
+.ley{display:flex;flex-wrap:wrap;gap:6px 22px;justify-content:center;margin-top:18px;font-size:13px}
+.ley span{display:flex;align-items:center;gap:8px}
+.multi{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:28px 32px}
+.fu{margin-top:16px;font-size:12px;color:var(--n600)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-weight:600;font-size:13px;color:var(--n600);text-align:right;padding:8px 10px;border-bottom:1px solid var(--n200)}
+td{padding:8px 10px;border-bottom:1px solid var(--n200);text-align:right;font-family:var(--mono);white-space:nowrap}
+th:first-child,td:first-child{text-align:left;font-family:var(--sans)}
+tr.ref td{color:var(--n600)}
+td a{color:inherit;text-decoration-color:var(--n400);text-underline-offset:3px}
+summary{cursor:pointer}
+.met li{margin-bottom:6px;font-size:14px}
+@media(max-width:700px){.c{padding:0 16px}h1{font-size:28px;line-height:36px}.t{padding:16px}.marca b{font-size:15px}header a{font-size:13px}}
+</style>
+</head>
+<body>
+<header><div class="c"><div class="marca"><span class="logo"><svg viewBox="0 0 469 110" width="100%" height="100%" aria-label="CEER"><path fill="currentColor" d="M60.5 110Q31.6 110 15.8 95.8Q0 81.5 0 54.8Q0 28.8 14.4 14.4Q28.8 0 55.5 0Q71.9 0 83.7 6.4Q95.4 12.8 100.3 24.5L80.7 40.1Q76.3 33.2 69.5 29.4Q62.8 25.7 54.7 25.7Q42 25.7 34.9 33Q27.7 40.3 27.7 53.8Q27.7 68.7 36.9 76.5Q46 84.3 62.9 84.3Q70.1 84.3 77.2 83.6Q84.4 82.9 91.2 81.7L94 107Q85.9 108.8 77.3 109.4Q68.7 110 60.5 110ZM156.5 110Q129 110 114 95.8Q99 81.5 99 54.8Q99 28.8 111.8 14.4Q124.5 0 147.7 0Q170.4 0 182.8 13.3Q195.2 26.6 195.2 52Q195.2 59.2 194.6 65.7H116.8V46.9H168.6Q168.6 36.2 163.1 30.5Q157.7 24.8 147.9 24.8Q137.3 24.8 131.4 32.3Q125.6 39.9 125.6 53.8Q125.6 68.8 134.2 76.6Q142.9 84.4 158.9 84.4Q166.1 84.4 173.1 83.7Q180.1 82.9 187.4 81.6L190 107.2Q179.8 109 171.4 109.5Q163 110 156.5 110ZM255.5 110Q228 110 213 95.8Q198 81.5 198 54.8Q198 28.8 210.8 14.4Q223.5 0 246.7 0Q269.4 0 281.8 13.3Q294.2 26.6 294.2 52Q294.2 59.2 293.6 65.7H215.8V46.9H267.6Q267.6 36.2 262.1 30.5Q256.7 24.8 246.9 24.8Q236.3 24.8 230.4 32.3Q224.6 39.9 224.6 53.8Q224.6 68.8 233.2 76.6Q241.9 84.4 257.9 84.4Q265.1 84.4 272.1 83.7Q279.1 82.9 286.4 81.6L289 107.2Q278.8 109 270.4 109.5Q262 110 255.5 110ZM345.8 62.4 339.6 25.9H348.7Q350.3 0 375.8 0Q390.9 0 399 11.1Q407 22.2 407 43.1H380Q380 33.7 376.6 29.6Q373.1 25.5 365.5 25.5Q355.6 25.5 350.7 35.1Q345.8 44.7 345.8 62.4ZM296.4 108V84.8H370.6V108ZM318.8 108V2H341.8L345.8 32.4V108ZM300.4 25.2V2H340.4L342.4 25.2Z"/><rect fill="var(--cursor,#f7ac4d)" x="417" y="87" width="52" height="21"/></svg></span><i></i><b>Anticipos de actividad</b></div><a href="/">Volver al panel</a></div></header>
+<main><div class="c">
+<h1>Consultoras contra el EMAE</h1>
+<p class="baj" id="baj"></p>
+<div class="barra"><span class="seg" id="seg"><button data-c="mensual" aria-pressed="true">Variación mensual</button><button data-c="interanual" aria-pressed="false">Variación interanual</button></span></div>
+<div class="t"><h2>Cuánto le erran al EMAE</h2><p>Cada punto es un mes: lo que estimó menos lo que publicó el INDEC, en puntos porcentuales. Franja oscura: la mitad de los meses. Franja clara: 8 de cada 10.</p><div id="g1"></div><div class="fu"></div></div>
+<div class="t"><div class="cab"><div><h2>Qué estimó cada una en un mes</h2><p id="s2"></p></div><select id="mes" aria-label="Mes"></select></div><div id="g2"></div><div class="fu"></div></div>
+<div class="t"><h2>Rango de estimaciones por mes</h2><p id="s3"></p><div id="g3"></div><div class="ley" id="l3"></div><div class="fu"></div></div>
+<div class="t"><h2>Estimado y publicado desde dic-23</h2><p id="s4"></p><div class="multi" id="g4"></div><div class="ley"><span><svg width="22" height="4"><rect width="22" height="4" fill="#2840a5"/></svg>Consultora</span><span><svg width="22" height="4"><rect width="22" height="4" fill="#d6810c"/></svg>EMAE, primera publicación</span></div><div class="fu"></div></div>
+<div class="t"><h2>Métricas de error</h2><p id="s5"></p><div class="tw"><table id="t5"></table></div><div class="fu"></div></div>
+<div class="t"><details><summary>Todos los datos</summary><p>Variaciones en %. Cada número lleva a donde se publicó.</p><div class="tw"><table id="t6"></table></div></details></div>
+<div class="t"><details class="met"><summary>Cómo se mide</summary><ul>
+<li>Se usa lo que cada consultora publicó antes del dato oficial y se compara con la primera publicación del EMAE. La serie desestacionalizada se revisa todos los meses: la última columna de la tabla repite la cuenta con la serie vigente.</li>
+<li>Equilibra anticipa el EMAE. EcoGo (EsAE), OJF (IGA) y Analytica (ILA) publican índices propios, así que parte de su diferencia es de método.</li>
+<li>Error medio (MAE): promedio de los errores sin signo. RMSE: castiga más los errores grandes. Sesgo: si tiende a estimar de más (+) o de menos (−).</li>
+<li>MAPE del nivel: error porcentual sobre el índice que implica cada variación. Sobre la variación misma no se puede calcular, porque hay meses de 0,0%.</li>
+<li>R²: 1 es perfecto, 0 es lo mismo que decir siempre el promedio y negativo es peor que eso. Acierta el signo: sin contar los 0,0%.</li>
+</ul></details></div>
+</div></main>
+<script>
+const $=s=>document.querySelector(s), M3=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'], ml=m=>M3[+m.slice(5)-1]+'-'+m.slice(2,4);
+const nf=(v,d=1)=>{ const s=Math.abs(v).toFixed(d); return (v<0&&+s?'−':'')+s.replace('.',','); }, sg=(v,d=1)=>(v>0&&+v.toFixed(d)?'+':'')+nf(v,d);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const AZ='#2840a5', AM='#d6810c', AT='#915c08', TI='#171a24', G6='#5d6069', G2='#e6e8ec', G4='#9c9ea5';
+const cuan=(a,p)=>{ const z=[...a].sort((x,y)=>x-y), k=(z.length-1)*p, i=Math.floor(k); return z[i]+(k-i)*((z[i+1]??z[i])-z[i]); }, med=a=>cuan(a,.5), av=a=>a.reduce((x,y)=>x+y,0)/a.length;
+/* primitivas de SVG */
+const T=(x,y,s,o={})=>`<text x="${x}" y="${y}" text-anchor="${o.a||'start'}" font-family="${o.m?'Cascadia Code,monospace':'Inter,sans-serif'}" font-size="${o.s||13}" font-weight="${o.w||400}" fill="${o.f||TI}"${o.h?' stroke="#fff" stroke-width="4" paint-order="stroke"':''}>${esc(s)}</text>`;
+const Li=(a,b,c,d,f,w=1,e='')=>`<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="${f}" stroke-width="${w}" ${e}/>`;
+const caja=(x,y,w,h,o)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${AZ}" opacity="${o}"/>`;
+const svg=(w,h,s,l)=>`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(l)}">${s}</svg>`;
+const rombo=(x,y,r)=>`<path d="M${x} ${y-r}L${x+r} ${y}L${x} ${y+r}L${x-r} ${y}Z" fill="${AM}" stroke="#fff" stroke-width="1.5"/>`;
+const paso=(a,b,n=6)=>[.5,1,2,5,10].find(p=>(b-a)/p<=n)||20;
+const eje=(lo,hi,X,y0,yb,n)=>{ const p=paso(lo,hi,n); let s=''; for(let v=Math.ceil(lo/p)*p; v<=hi+1e-9; v+=p) s+=Li(X(v),y0,X(v),yb,Math.abs(v)<1e-9?G4:G2)+T(X(v),yb+20,nf(v,p<1?1:0),{a:'middle',m:1,s:12,f:G6}); return s; };
+let D, C='mensual', mesSel;
+const oficial=()=>new Map(D.emae.filter(e=>e[C]!=null).map(e=>[e.periodo,e[C]]));
+const porCons=()=>{ const r=new Map(); D.estimaciones.forEach(e=>{ if(e[C]==null) return; if(!r.has(e.consultora)) r.set(e.consultora,new Map()); r.get(e.consultora).set(e.periodo,e[C]); }); return r; };
+function met(E,O,ms){ const P=ms.filter(m=>E.has(m)&&O.has(m)), p=P.map(m=>E.get(m)), a=P.map(m=>O.get(m)), e=p.map((v,i)=>v-a[i]), ab=e.map(Math.abs), ma=av(a), s=p.map((v,i)=>[v,a[i]]).filter(([v,w])=>v&&w), R=P.filter(m=>D.revisado[m]!=null);
+  return {P,e,sesgo:av(e),mae:av(ab),med:med(ab),p80:cuan(ab,.8),rmse:Math.sqrt(av(e.map(v=>v*v))),mape:av(p.map((v,i)=>Math.abs((1+v/100)/(1+a[i]/100)-1)*100)),
+    r2:1-e.reduce((x,v)=>x+v*v,0)/a.reduce((x,v)=>x+(v-ma)**2,0), dir:s.length?s.filter(([v,w])=>v>0===w>0).length/s.length*100:null, rev:av(R.map(m=>Math.abs(E.get(m)-D.revisado[m])))}; }
+
+function pintar(){
+  const O=oficial(), K=porCons(), Os=[...O.keys()].sort(), n=k=>[...K.get(k).keys()].filter(m=>O.has(m)).length, N=[...K.keys()].filter(k=>n(k)>=8), pp=N.filter(k=>n(k)>=20), com=Os.filter(m=>pp.every(k=>K.get(k).has(m)));
+  const val=m=>[...K.values()].filter(x=>x.has(m)).map(x=>x.get(m)), MD=new Map([...new Set(D.estimaciones.map(e=>e.periodo))].filter(m=>val(m).length>1).map(m=>[m,med(val(m))]));
+  const F=N.map(k=>({k,...met(K.get(k),O,Os)})).sort((a,b)=>a.mae-b.mae), FM={k:'Mediana',...met(MD,O,Os)}, un=C==='mensual'?'mensual desestacionalizada':'interanual', W=$('#g1').clientWidth, ch=W<640, corto=k=>ch?k.replace(' (Ferreres)',''):k;
+  document.querySelectorAll('.fu').forEach(e=>e.textContent='Fuente: INDEC y lo publicado por cada consultora. Cálculo propio.');
+  $('#baj').textContent=`${D.estimaciones.length} anticipos publicados desde diciembre de 2023, comparados con la primera publicación del EMAE. Uso interno.`;
+
+  /* 1. error de cada mes por consultora */
+  { const L=[...F,FM], x0=ch?92:170, x1=W-(ch?58:210), h=64, b=44, y0=26, yb=y0+h*L.length, mx=Math.max(...L.flatMap(f=>f.e.map(Math.abs)))*1.06, X=v=>x0+(v+mx)/(2*mx)*(x1-x0), p=paso(-mx,mx), r=ch?3:5; let s='';
+    s+=ch?T(W,12,'La mitad',{a:'end',s:12,w:600,f:G6}):T(W-100,12,'La mitad',{a:'end',s:12,w:600,f:G6})+T(W,12,'8 de cada 10',{a:'end',s:12,w:600,f:G6});
+    for(let v=-Math.floor(mx/p)*p; v<=mx; v+=p) s+=Li(X(v),y0,X(v),yb,Math.abs(v)<1e-9?G4:G2)+T(X(v),yb+20,sg(v,p<1?1:0),{a:'middle',m:1,s:12,f:G6});
+    L.forEach((f,i)=>{ const y=y0+h*(i+.5), pv=[]; s+=caja(X(-f.p80),y-b/2,X(f.p80)-X(-f.p80),b,.12)+caja(X(-f.med),y-b/2,X(f.med)-X(-f.med),b,.2);
+      f.e.map((v,j)=>[v,f.P[j]]).sort((a,c)=>a[0]-c[0]).forEach(([v,m])=>{ let k=0, yy; do{ yy=y+(k%2?1:-1)*Math.ceil(k/2)*(2*r+.5); k++; }while(pv.some(q=>Math.hypot(q[0]-X(v),q[1]-yy)<2*r)&&k<20); pv.push([X(v),yy]); s+=`<circle cx="${X(v)}" cy="${yy}" r="${r}" fill="${AZ}" opacity=".85"><title>${ml(m)}: ${sg(v)} pp</title></circle>`; });
+      s+=T(0,y-2,corto(f.k),{w:600,s:ch?13:16})+T(0,y+16,f.e.length+' meses',{s:ch?11:12,f:G6,m:1});
+      s+=ch?T(W,y+5,'±'+nf(f.med,2),{a:'end',m:1,w:700,s:13}):T(W-100,y+6,'±'+nf(f.med,2),{a:'end',m:1,w:700,s:16})+T(W,y+6,'±'+nf(f.p80,2),{a:'end',m:1,w:700,s:16}); });
+    s+=T(X(0)-14,yb+46,'← Estimó de menos',{a:'end',f:G6,s:ch?11:13})+T(X(0)+14,yb+46,'Estimó de más →',{f:G6,s:ch?11:13});
+    $('#g1').innerHTML=svg(W,yb+52,s,'Error de cada consultora frente al EMAE'); }
+
+  /* 2. un mes, con nombre y apellido */
+  { const Ms=[...new Set(D.estimaciones.filter(e=>e[C]!=null).map(e=>e.periodo))].sort().reverse(); if(!Ms.includes(mesSel)) mesSel=Ms[0];
+    $('#mes').innerHTML=Ms.map(m=>`<option value="${m}"${m===mesSel?' selected':''}>${ml(m)}</option>`).join('');
+    const L=[...K.keys()].filter(k=>K.get(k).has(mesSel)).map(k=>({k,v:K.get(k).get(mesSel),p:(F.find(f=>f.k===k)||{}).p80})).sort((a,b)=>b.v-a.v), o=O.get(mesSel), hay=o!=null, vs=[0,...L.flatMap(l=>l.p?[l.v-l.p,l.v+l.p]:[l.v]),...(hay?[o]:[])];
+    $('#s2').textContent=`Variación ${un}, ${ml(mesSel)}, %. Franja: el error habitual de esa consultora (8 de cada 10 meses).${hay?'':' El INDEC todavía no publicó este mes.'}`;
+    const x0=ch?92:170, x1=W-(hay?(ch?72:130):20), y0=hay?44:8, h=52, yb=y0+h*L.length, lo=Math.min(...vs)-.3, hi=Math.max(...vs)+.3, X=v=>x0+(v-lo)/(hi-lo)*(x1-x0); let s=eje(lo,hi,X,y0,yb);
+    if(hay) s+=T(W,28,'Error',{a:'end',s:12,w:600,f:G6});
+    L.forEach((l,i)=>{ const y=y0+h*(i+.5); if(l.p) s+=caja(X(l.v-l.p),y-13,X(l.v+l.p)-X(l.v-l.p),26,.12); s+=T(0,y+5,corto(l.k),{w:600,s:ch?13:16}); if(hay) s+=T(W,y+6,sg(l.v-o)+' pp',{a:'end',m:1,w:700,s:ch?13:16}); });
+    if(hay) s+=Li(X(o),y0-8,X(o),yb,AM,3)+T(X(o),y0-16,`EMAE ${sg(o)}%`,{a:X(o)>x1-60?'end':X(o)<x0+60?'start':'middle',m:1,w:700,s:15,f:AT});
+    L.forEach((l,i)=>{ const y=y0+h*(i+.5), izq=hay&&l.v<=o; s+=`<circle cx="${X(l.v)}" cy="${y}" r="7" fill="${AZ}" stroke="#fff" stroke-width="1.5"/>`+T(X(l.v)+(izq?-13:13),y+5,sg(l.v)+'%',{a:izq?'end':'start',m:1,w:700,s:14,h:1}); });
+    $('#g2').innerHTML=svg(W,yb+26,s,'Estimaciones de '+ml(mesSel)); }
+
+  /* 3. rango de estimaciones y dato oficial, una fila por mes */
+  { const R=[...MD.keys()].sort().slice(-13).reverse().map(m=>({m,a:Math.min(...val(m)),b:Math.max(...val(m)),d:MD.get(m),o:O.get(m)})), H=R.filter(r=>r.o!=null), afuera=r=>r.o<r.a-1e-9||r.o>r.b+1e-9;
+    $('#s3').textContent=`Variación ${un}, %. En ${H.filter(afuera).length} de los últimos ${H.length} meses, el EMAE quedó afuera de todo lo que habían estimado las consultoras.`;
+    const x0=ch?64:96, x1=W-(ch?56:290), y0=26, h=38, yb=y0+h*R.length, vs=[0,...R.flatMap(r=>[r.a,r.b,...(r.o!=null?[r.o]:[])])], lo=Math.min(...vs)-.3, hi=Math.max(...vs)+.3, X=v=>x0+(v-lo)/(hi-lo)*(x1-x0); let s=eje(lo,hi,X,y0,yb);
+    s+=ch?T(W,12,'EMAE',{a:'end',s:12,w:600,f:AT}):T(W-180,12,'Mediana',{a:'end',s:12,w:600,f:G6})+T(W-90,12,'EMAE',{a:'end',s:12,w:600,f:AT})+T(W,12,'Error',{a:'end',s:12,w:600,f:G6});
+    R.forEach((r,i)=>{ const y=y0+h*(i+.5), an=Math.max(4,X(r.b)-X(r.a)), of=r.o!=null; if(of&&afuera(r)) s+=Li(X(r.o<r.a?r.a:r.b),y,X(r.o),y,AM,1.5,'stroke-dasharray="3 3"');
+      s+=caja(X(r.a)-(an===4?2:0),y-9,an,18,.25)+caja(X(r.d)-2,y-12,4,24,1)+(of?rombo(X(r.o),y,8):'')+T(0,y+5,ml(r.m),{m:1,s:14});
+      s+=ch?T(W,y+5,of?sg(r.o):'s/d',{a:'end',m:1,w:700,s:13,f:of?AT:G6}):T(W-180,y+5,sg(r.d),{a:'end',m:1,s:14})+T(W-90,y+5,of?sg(r.o):'s/d',{a:'end',m:1,w:700,s:14,f:of?AT:G6})+(of?T(W,y+5,sg(r.d-r.o),{a:'end',m:1,s:14}):''); });
+    $('#g3').innerHTML=svg(W,yb+26,s,'Rango de estimaciones y EMAE por mes');
+    $('#l3').innerHTML=`<span><svg width="26" height="14">${caja(0,0,26,14,.25)}</svg>De la estimación más baja a la más alta</span><span><svg width="4" height="18">${caja(0,0,4,18,1)}</svg>Mediana</span><span><svg width="18" height="18">${rombo(9,9,8)}</svg>EMAE, primera publicación</span>`; }
+
+  /* 4. un panel por consultora, toda la historia */
+  { $('#s4').textContent=`Variación ${un}, %. Los cortes son meses sin cifra publicada.`;
+    const Ms=[...new Set([...Os,...D.estimaciones.map(e=>e.periodo)])].sort(), g=$('#g4'), vs=[0,...O.values(),...F.flatMap(f=>[...K.get(f.k).values()])], mn=Math.min(...vs), mx=Math.max(...vs), p=[1,2,5,10].find(q=>Math.ceil(mx/q)-Math.floor(mn/q)<=5)||20, lo=Math.floor(mn/p)*p, hi=Math.ceil(mx/p)*p;
+    g.innerHTML=F.map(()=>'<div></div>').join('');
+    F.forEach((f,i)=>{ const w=g.children[i].clientWidth, x0=34, y0=40, y1=230, X=j=>x0+8+j/(Ms.length-1)*(w-x0-16), Y=v=>y1-(v-lo)/(hi-lo)*(y1-y0), E=K.get(f.k); let s=T(0,16,f.k,{w:600,s:16})+T(w,16,`Error medio ${nf(f.mae,2)} pp`,{a:'end',m:1,s:13,f:G6});
+      for(let v=lo; v<=hi+1e-9; v+=p) s+=Li(x0,Y(v),w,Y(v),Math.abs(v)<1e-9?G4:G2)+T(x0-8,Y(v)+4,nf(v,0),{a:'end',m:1,s:12,f:G6});
+      Ms.forEach((m,j)=>{ if((Ms.length-1-j)%(w<420?14:7)===0) s+=T(X(j),y1+20,ml(m),{a:j===Ms.length-1?'end':j===0?'start':'middle',m:1,s:12,f:G6}); });
+      const linea=(S,c,gr)=>{ let d='', r=''; Ms.forEach((m,j)=>{ if(!S.has(m)) return; const a=S.has(Ms[j-1]); d+=(a?'L':'M')+X(j)+' '+Y(S.get(m)); if(!a&&!S.has(Ms[j+1])) r+=`<circle cx="${X(j)}" cy="${Y(S.get(m))}" r="3" fill="${c}"/>`; }); return `<path d="${d}" fill="none" stroke="${c}" stroke-width="${gr}" stroke-linejoin="round"/>`+r; };
+      s+=linea(O,AM,2)+linea(E,AZ,2.5)+Ms.map((m,j)=>`<rect x="${X(j)-5}" y="${y0}" width="10" height="${y1-y0}" fill="transparent"><title>${ml(m)} · ${esc(f.k)}: ${E.has(m)?sg(E.get(m))+'%':'s/d'} · EMAE: ${O.has(m)?sg(O.get(m))+'%':'s/d'}</title></rect>`).join('');
+      g.children[i].innerHTML=svg(w,y1+26,s,f.k+' y EMAE'); }); }
+
+  /* tablas */
+  const mm=C==='mensual', L=[...pp.map(k=>({k,...met(K.get(k),O,com)})).sort((a,b)=>a.mae-b.mae),{k:'Mediana de las consultoras',ref:1,...met(MD,O,com)},...(mm?[{k:'Decir siempre 0%',ref:1,...met(new Map(Os.map(m=>[m,0])),O,com)}]:[])];
+  $('#s5').textContent=`Variación ${un}, en los ${com.length} meses en que publicaron las tres con más historia. Errores en puntos porcentuales.`;
+  $('#t5').innerHTML=`<tr>${['','Error medio (MAE)','RMSE','Sesgo','MAPE del nivel','R²','Acierta el signo',...(mm?['MAE, EMAE revisado']:[])].map(c=>`<th>${c}</th>`).join('')}</tr>`+L.map(r=>`<tr${r.ref?' class="ref"':''}><td>${r.k}</td><td><b>${nf(r.mae,2)}</b></td><td>${nf(r.rmse,2)}</td><td>${sg(r.sesgo,2)}</td><td>${nf(r.mape,2)}%</td><td>${nf(r.r2,2)}</td><td>${r.dir==null?'n/c':nf(r.dir,0)+'%'}</td>${mm?`<td>${nf(r.rev,2)}</td>`:''}</tr>`).join('');
+  const Kn=[...K.keys()].sort((a,b)=>K.get(b).size-K.get(a).size), ce=e=>e&&e[C]!=null?`<a href="${esc(e.url)}" target="_blank" rel="noopener" title="${esc([e.publicado&&'Publicado: '+e.publicado,e.nota].filter(Boolean).join('. '))}">${sg(e[C])}</a>`:'·';
+  $('#t6').innerHTML=`<tr>${['Mes','EMAE',...(mm?['EMAE revisado']:[]),...Kn].map(c=>`<th>${c}</th>`).join('')}</tr>`+[...new Set([...D.emae,...D.estimaciones].map(e=>e.periodo))].sort().reverse().map(m=>`<tr><td>${ml(m)}</td><td><b>${ce(D.emae.find(e=>e.periodo===m))}</b></td>${mm?`<td>${D.revisado[m]!=null?sg(D.revisado[m]):'·'}</td>`:''}${Kn.map(k=>`<td>${ce(D.estimaciones.find(e=>e.periodo===m&&e.consultora===k))}</td>`).join('')}</tr>`).join('');
+}
+$('#seg').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; C=b.dataset.c; document.querySelectorAll('#seg button').forEach(x=>x.setAttribute('aria-pressed',x===b)); pintar(); };
+$('#mes').onchange=e=>{ mesSel=e.target.value; pintar(); };
+let rt, wPrev=innerWidth; addEventListener('resize',()=>{ if(innerWidth===wPrev) return; wPrev=innerWidth; clearTimeout(rt); rt=setTimeout(()=>D&&pintar(),150); });
+fetch('datos.json').then(r=>{ if(!r.ok) throw new Error(r.status); return r.json(); }).then(j=>{ D=j; mesSel=j.emae.map(e=>e.periodo).sort().pop(); pintar(); }).catch(e=>{ console.error(e); $('#baj').textContent='No se pudieron cargar los datos. Recargá la página.'; });
+</script>
+</body>
+</html>

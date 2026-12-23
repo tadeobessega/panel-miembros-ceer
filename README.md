@@ -29,6 +29,7 @@ contraseña.
 | `/perfil` | Usuario de GitHub de cada miembro y acceso a la contraseña |
 | `/clave` | Cambiar la contraseña propia |
 | `/intercambio-comercial-provincial/` | Página de exportaciones por provincia (OPEX 2002-2025) |
+| `/anticipos-actividad/` | Anticipos de actividad de las consultoras contra el EMAE (uso interno) |
 | `/mailing` | Solo administradores: mails del calendario de publicaciones (destinatarios, pruebas, salida, confirmaciones) |
 | `/publicaciones` | Lleva al calendario del bot de publicaciones, donde se responde si se publicó cada indicador |
 | `/calendario/respuestas` | Lo usa el calendario del bot (solo ese origen, con la sesión del panel): lee y guarda las respuestas |
@@ -72,6 +73,22 @@ en `/admin`.
 Van en `public/<ruta>/index.html` y se agregan a `PAGINAS` en `worker/index.js`. El Worker pide
 sesión antes de servirlas. La de intercambio comercial provincial se arma con los datos agregados de
 OPEX 2002-2025 (el CSV de 85 MB no está en el repo).
+
+## Anticipos de actividad de las consultoras
+
+Página interna, no es una publicación del CEER: cuánto le erran al EMAE Equilibra, EcoGo, OJF (Ferreres) y Analytica desde diciembre de 2023.
+
+| Archivo | Qué es |
+|---|---|
+| `public/anticipos-actividad/datos.json` | La base: cada estimación con fecha y enlace, la primera publicación del EMAE y la serie revisada |
+| `public/anticipos-actividad/index.html` | La página. Lee `datos.json` y calcula las métricas |
+| `herramientas/anticipos-actividad.js` | Lector de datos nuevos (`--probar` no escribe, `--test` prueba los lectores). Necesita `pdftotext` |
+| `.github/workflows/anticipos-actividad.yml` | Lo corre a pedido desde Actions. No tiene horario |
+
+- Se compara contra la **primera publicación** del EMAE, no contra la serie revisada. Un dato cargado no se pisa.
+- El ranking usa solo los meses en que publicaron todas las que tienen 20 meses o más.
+- Sin cifra mensual publicada: EcoGo en abril de 2024, abril de 2026 (no hay informe) y septiembre de 2026. No se estima.
+- Fuentes: Equilibra (`equilibra.ar/anticipo-actividad-economica-emae`), EcoGo (EsAE, en `ecogo.com.ar`), OJF y Analytica por notas de prensa. Lo que salga solo en X se agrega a mano en `datos.json`, con su enlace.
 
 ## Disparo de las acciones de publicaciones-ceer
 
