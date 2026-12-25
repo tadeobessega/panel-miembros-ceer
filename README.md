@@ -74,6 +74,13 @@ Van en `public/<ruta>/index.html` y se agregan a `PAGINAS` en `worker/index.js`.
 sesión antes de servirlas. La de intercambio comercial provincial se arma con los datos agregados de
 OPEX 2002-2025 (el CSV de 85 MB no está en el repo).
 
+La sección "Centro de gravedad económico" de esa página lee el bloque `datos-gravedad` del mismo HTML: por año,
+latitud, longitud, distancia a Neuquén (km) y peso de Neuquén (%), para exportaciones (`expo`, 1993 a noviembre de 2026) y
+producto (`prod`, 1895 a 2025), más el centro de población de cada jurisdicción (`centros`, Censo 2022). El centro es la
+media de los vectores unitarios de `centros` ponderada por el valor de cada jurisdicción. Exportaciones: INDEC, serie anual
+`sh_opex_regiones_economicas_provincias_1993_2025.xls` y serie mensual `exports_2026_M.zip` de comex.indec.gob.ar
+(`comparables.e23` y `e25` son enero a noviembre de 2023 y 2025). Producto: CEPAL 2004-2024, Equilibra 2025 y Fundar antes de 2004.
+
 ## Anticipos de actividad de las consultoras
 
 Página interna, no es una publicación del CEER: cuánto le erran al EMAE Equilibra, EcoGo, OJF (Ferreres) y Analytica desde diciembre de 2023.
